@@ -1,0 +1,56 @@
+
+.main-content { 
+  margin-top: 40px;
+  padding: 20px;
+}
+.clear-search {
+  position: relative;
+  right: 50px;
+  cursor: pointer;
+  color: #6d6b6bff;
+  font-weight: bold;
+  font-size: 20px;
+  z-index: 2;
+  user-select: none;
+  background-color: rgb(240, 237, 237);
+  padding: 0 5px;
+  height: 32px;
+}
+/* style={{ borderCollapse: "collapse", width: "60%" }} */
+
+.case-tracker{
+  margin-top: 15px;
+  /* width: 20%; */
+}
+.table-title{
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.case-tracker h5{
+  font-weight: bold;
+  /* margin-top: 10px; */
+}
+.case-tracker-table{
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.case-tracker-table td{
+  border: 1px solid black;
+  padding: 8px;
+  text-align: center;
+}
+.case-tracker-table th{
+  border: 1px solid black;
+  padding: 8px;
+  text-align: center;
+}
+
+
+.dashboard{
+  display: flex;
+  justify-content: space-between;
+  /* align-items: ; */
+}
