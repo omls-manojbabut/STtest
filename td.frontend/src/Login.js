@@ -72,7 +72,7 @@ function Login() {
             }}
           >
             <h1 className="fw-bold" style={{ fontSize: "2.5rem" }}>SAFE TRACK</h1>
-            <p className="mt-2 mb-0">Track. Manage. Secure.</p>
+            <p className="mt-2 mb-0">Track Manage Secure</p>
           </div>
         </div>
  
