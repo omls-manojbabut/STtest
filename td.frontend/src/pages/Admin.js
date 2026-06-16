@@ -3,7 +3,7 @@ import { Accordion, Button, Form, Modal } from 'react-bootstrap';
 import { useGlobalData } from '../services/GlobalContext';
 import { addClient, deleteClients, getClients, updateClient } from '../services/API';
 import AddClientModal from '../components/AddClientModal';
-import { getInitials } from '../Utility';
+import { getInitials } from '../services/Helpers';
 
 const Admin = () => {
   const [selectedClient, setSelectedClient] = useState(null);
@@ -11,14 +11,15 @@ const Admin = () => {
   const [clients, setClients] = useState([]);  
   const [modalOpen, setModalOpen] = useState(false);
   const [errMssg, setErrMssg] = useState('');
+  const [refreshAlert, setRefreshAlert] = useState(false);
 
   const handleShowModal = (client) => {
     setSelectedClient(client);
     setShowModal(true);
   };
-  const {users} = useGlobalData()
+  const {users, currentClientId} = useGlobalData();
 
-  const fecthAllClients = React.useCallback(async () => {
+  const fetchAllClients = React.useCallback(async () => {
     const allClients = await getClients();
     if(allClients){
       const clients = allClients.map((client) => (
@@ -31,13 +32,13 @@ const Admin = () => {
   }, [users]);
 
   useEffect(() => {   
-    fecthAllClients()
-  }, [fecthAllClients])
+    fetchAllClients()
+  }, [fetchAllClients])
 
   const handleDelete = async(id) => {
     if(id){
       await deleteClients([id])
-      await fecthAllClients()
+      await fetchAllClients()
     }
   }
 
@@ -50,7 +51,7 @@ const Admin = () => {
     try {
       await addClient(client)
       handleClose();
-      await fecthAllClients();
+      await fetchAllClients();
       alert(`Client with ${client.name} is added successfully`)
       setErrMssg('')
     } catch (error) {
@@ -77,6 +78,7 @@ const Admin = () => {
         [key]: value
       }
       await updateClient(data);
+      setRefreshAlert(true);
     } catch (error) {
       console.error(error);
     }
@@ -84,14 +86,19 @@ const Admin = () => {
   
 
   return (
-    <div className='mt-2'>
-      <div className="mb-3 d-flex justify-content-between">
-      <h4>Clients</h4>      
+    <div className='admin-page'>
+      <div className="page-header">
+      <h4>Clients</h4>
         <button className="btn btn-success" onClick={() => setModalOpen(true)}>Add Client</button>
       </div>
-      <Accordion defaultActiveKey="0">
+      {refreshAlert && (
+                <div className="alert alert-info mt-2" role="alert">
+                  ✓ Feature settings updated. Refresh the page to apply changes.
+                </div>
+              )}
+      <Accordion defaultActiveKey={currentClientId}>
         {clients.map((client, idx) => (          
-          <Accordion.Item eventKey={idx.toString()} key={client.id}>
+          <Accordion.Item eventKey={client.id.toString()} key={client.id}>
             <Accordion.Header >{client.name} </Accordion.Header>
             <Accordion.Body>
               <p><strong>Client ID:</strong> {client.id}</p>
@@ -106,6 +113,10 @@ const Admin = () => {
                     defaultChecked={client.showTriage}
                     onChange={(e) => handleChange(client, e.target.checked, "showTriage")}
                   />
+                  <Form.Check type="switch" label={"Skip Client Cases"}
+                    defaultChecked={client.toSkipClientCases}
+                    onChange={(e) => handleChange(client, e.target.checked, "toSkipClientCases")}
+                  />                  
               </div>
               <p><strong>Employees Count:</strong> {client.employees.length}</p><div className="d-flex gap-2 mt-3">
                 <Button variant="primary" onClick={() => handleShowModal(client)}>View Details</Button>
@@ -124,8 +135,6 @@ const Admin = () => {
         <Modal.Body>
           {selectedClient && (
             <>
-              {/* <p><strong>Client ID:</strong> {selectedClient.id}</p>
-              <p><strong>Is Active:</strong> {selectedClient.isActive ? "Yes" : "No"}</p>              */}
               <p><strong>Employees:</strong></p>              
               <div className="row">
                 {selectedClient.employees.map((emp, index) => (

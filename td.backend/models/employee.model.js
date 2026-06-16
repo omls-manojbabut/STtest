@@ -33,6 +33,14 @@ export default (sequelize, DataTypes) => {
       type: DataTypes.BOOLEAN,
       defaultValue:false
     },
+    target: {
+      type: DataTypes.INTEGER,
+      allowNull: true
+    },
+    triageTarget: {
+      type: DataTypes.INTEGER,
+      allowNull: true
+    },
     createdOn: {
       type: DataTypes.DATE,
       defaultValue: null,

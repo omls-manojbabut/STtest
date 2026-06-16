@@ -3,11 +3,22 @@ import { DB, USER, PASSWORD, HOST, dialect as _dialect, pool as _pool } from "..
 import clientsModel from './clients.model.js';
 import employeeModel from './employee.model.js';
 import casesModel from './cases.model.js';
+import clientWorkFlowCases from './clientWorkFlowCases.modal.js';
+import dotenv from 'dotenv';
+
+dotenv.config();
 
 const sequelize = new Sequelize(DB, USER, PASSWORD,  {
   host: HOST,
   dialect: _dialect,
-  pool: _pool
+  logging: false,
+  pool: _pool,
+  dialectOptions: {
+  ssl: {
+    require: true,
+    rejectUnauthorized: false
+  }
+}
 });
 
 const dB = {};
@@ -18,6 +29,6 @@ dB.sequelize = sequelize;
 dB.clients = clientsModel(sequelize, DataTypes);
 dB.employeeTracker = employeeModel(sequelize, DataTypes);
 dB.cases = casesModel(sequelize, DataTypes);
-
+dB.clientWorkFlowCases = clientWorkFlowCases(sequelize, DataTypes);
 
 export default dB;

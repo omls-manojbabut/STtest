@@ -1,22 +1,29 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import BootstrapTable from 'react-bootstrap-table-next';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import 'react-bootstrap-table-next/dist/react-bootstrap-table2.min.css';
 import { Type } from 'react-bootstrap-table2-editor';
 import cellEditFactory from 'react-bootstrap-table2-editor';
+import paginationFactory from 'react-bootstrap-table2-paginator';
 import { updateEmployee } from '../services/API';
 import { useGlobalData } from '../services/GlobalContext';
 import { CV } from '../commonVariables/Variables';
 
 const EmployeeTable = (props) => {
-  const { data, clients } = props;
-  const { isManager, isAdmin,isCipla, hasTriageFeature } = useGlobalData();
-  const isEditable = (cell,  row) => {
-      const editable = (isManager|| isAdmin) ? true : false
+  const { data, clients, refreshData, selectedEmployeeIds, setSelectedEmployeeIds } = props;
+  const {isAdminOrManager, hasBookInFeature, hasTriageFeature } = useGlobalData();
+
+
+  const columns = useMemo(() => {
+    const isEditable = (cell,  row) => {
+      const editable = isAdminOrManager ? true : false
       return editable
     }
 
-  const columns = [
+    const targetFormatter = (cell, row) => {
+      return cell === null || cell === '' ? '-' : cell
+    }
+  return [
     {
       dataField: 'username',
       text: 'Name',
@@ -30,14 +37,14 @@ const EmployeeTable = (props) => {
       editable: isEditable,
       editor : {
         type: Type.SELECT,
-        options: isCipla ? CV.rolesOptionsCipla : CV.rolesOptions,
+        options: hasBookInFeature ? CV.rolesOptionsCipla : CV.rolesOptions,
       },
     },
     {
       dataField: 'projectId',
       text: 'Client',
       width: 150,
-      editable: isEditable,
+      editable: false,
       editor: {
         type: Type.SELECT,
         options: clients?.map((client) => ({
@@ -57,7 +64,7 @@ const EmployeeTable = (props) => {
       dataField: 'onLeave',
       text: 'On Leave',
       width: 150,
-      editable: true,
+      editable: isEditable,
       editor: {
         type: Type.SELECT,
         options: [
@@ -70,10 +77,20 @@ const EmployeeTable = (props) => {
       }
     },
     {
-      dataField: 'assignTriage',
-      text: 'Assign Triage',
+      dataField: 'target',
+      text: 'Target',
       width: 150,
-      editable: true,
+      editable: isEditable,
+      editor: {
+        type: Type.TEXT,
+      },
+      formatter: targetFormatter
+    },
+    {
+      dataField: 'assignTriage',
+      text: hasBookInFeature && hasTriageFeature ? 'Assgin Review' : 'Assign Triage',
+      width: 150,
+      editable: isEditable,
       hidden: !hasTriageFeature,
       editor: {
         type: Type.SELECT,
@@ -86,11 +103,22 @@ const EmployeeTable = (props) => {
         return row.assignTriage === 'false' ? 'No' : row.assignTriage ? "Yes" : "No";
       }
     },
-    ...(isAdmin || isManager ? [{
+    {
+      dataField: 'triageTarget',
+      text: hasBookInFeature && hasTriageFeature ? 'Review Target' : 'Triage Target',
+      width: 150,
+      hidden: !hasTriageFeature,
+      editable: isEditable,
+      editor: {
+        type: Type.TEXT,
+      },
+      formatter: targetFormatter
+    },
+    ...(isAdminOrManager ? [{
       dataField: 'permission',
       text: 'Permission',
       width: 150,
-      editable: true,
+      editable: isEditable,
       editor: {
         type: Type.SELECT,
         options: [
@@ -100,23 +128,23 @@ const EmployeeTable = (props) => {
         ]
       }     
     }] : [])   
-  ];
+  ]}, [clients, hasBookInFeature, hasTriageFeature, isAdminOrManager]);
 
-   const selectRowConfig = {
+   const selectRowConfig = useMemo(() => ({
     mode: 'checkbox',
     classes: 'selected-row',
     style: { backgroundColor: '#c8e6c9' },
-    selected: props.selectedEmployeeIds || [],
+    selected: selectedEmployeeIds || [],
     onSelect: (row, isSelect, rowIndex, e) => {
       if (isSelect) {
-        props.setSelectedEmployeeIds((prevSelected) => {
+        setSelectedEmployeeIds((prevSelected) => {
           if (!prevSelected.includes(row.id)) {
             return [...prevSelected, row.id];
           }
           return prevSelected;
         });
       } else {
-        props.setSelectedEmployeeIds((prevSelected) => {
+        setSelectedEmployeeIds((prevSelected) => {
           return prevSelected.filter((item) => item !== row.id);
         });
       }
@@ -124,28 +152,66 @@ const EmployeeTable = (props) => {
     onSelectAll: (isSelect, rows, e) => {
       if (isSelect) {
         const allIds = rows.map(row => row.id);
-        props.setSelectedEmployeeIds(allIds);
+        setSelectedEmployeeIds(allIds);
       } else {
-        props.setSelectedEmployeeIds([]);
+        setSelectedEmployeeIds([]);
       }
     }
-  };
+  }),[selectedEmployeeIds, setSelectedEmployeeIds]);
 
   return (
-    <div className="mt-4 text-center">
+    <div className="mt-4 text-center table-responsive">
       <BootstrapTable
         keyField="id"
         data={data}
-        columns={columns.map(col => ({
-          ...col,
-          headerAlign: col.dataField === 'id' ? 'center' : 'left',
-          align: col.dataField === 'id' ? 'center' : 'left'
-        }))}
+        columns={columns.map(col => {
+          const isEditableColumn = !col.hidden && col.editable !== false;
+          const isSelectColumn = isEditableColumn && col.editor?.type === Type.SELECT;
+          const existingClasses = col.classes;
+          const existingEvents = col.events || {};
+          return {
+            ...col,
+            classes: (cell, row, rowIndex, colIndex) => {
+              const resolvedClasses = typeof existingClasses === 'function'
+                ? existingClasses(cell, row, rowIndex, colIndex)
+                : existingClasses || '';
+              return `${resolvedClasses} ${isEditableColumn ? 'editable-cell' : ''} ${isSelectColumn ? 'editable-select-cell' : ''}`.trim();
+            },
+            headerAlign: col.dataField === 'id' ? 'center' : 'left',
+            align: col.dataField === 'id' ? 'center' : 'left',
+            events: isSelectColumn
+              ? {
+                  ...existingEvents,
+                  onClick: (...eventArgs) => {
+                    if (typeof existingEvents.onClick === 'function') {
+                      existingEvents.onClick(...eventArgs);
+                    }
+                    
+                  },
+                }
+              : existingEvents,
+          };
+        })}
         bootstrap4
         striped
         hover
         condensed
         selectRow={selectRowConfig}
+        pagination={
+          data?.length ? paginationFactory({
+            hidePageListOnlyOnePage: true,
+            hideSizePerPage: false,
+            paginationTotalRenderer: (from, to, size) => (`Showing ${from} to ${to} of ${size} entries`),
+            firstPageText: 'First',
+            prePageText: 'Previous',
+            nextPageText: 'Next',
+            lastPageText: 'Last',
+            alwaysShowAllBtns: true,
+            withFirstAndLast: true,
+            showTotal: true,
+            sizePerPage: 10,
+          }) : undefined
+        }
         cellEdit={cellEditFactory({
           mode: 'click',
           blurToSave: true,
@@ -156,22 +222,26 @@ const EmployeeTable = (props) => {
             column,
             done
           ) => {
-            const oldValue = oldValueIn;
-            const newValue = newValueIn;
+            const isPrimitive = v => typeof v === 'boolean' || typeof v === 'number';
+            const oldValue = isPrimitive(oldValueIn) ? oldValueIn : oldValueIn?.trim() || null;
+            const newValue = isPrimitive(newValueIn) ? newValueIn : newValueIn?.trim() || null;
             if (oldValue === newValue) {
-              done(true); // No change, allow saving
+              done(false); // No change, allow saving
               return;
             }
-            let updatedEmp = row;
+            
+            let updatedEmp = {...row};
+            updatedEmp[column.dataField] = newValue;
             
             if(newValue === 'true' || newValue === 'false'){
               updatedEmp[column.dataField] = newValue === 'true' ? true : false;
-            }            
-            updatedEmp[column.dataField] = newValue;
+            }
             if (newValue !== oldValue) {
              await updateEmployee(updatedEmp)
+             await refreshData()
             }
             done(true);
+            return;
           },
         })}
       />

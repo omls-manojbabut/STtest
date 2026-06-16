@@ -1,127 +1,188 @@
-import React, { useState } from 'react'
-import PageTitle from './PageTitle'
-import TrackTable from './TrackTable';
-import { exportToCSV, formattedIST, getDaysOpen, jsonDataFromFile } from '../Utility';
-import { deleteCases, fetchBookInCases, postBookInCase, updateCase } from '../services/API';
+import React, { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react'
+import { formattedIST, getDaysOpen, jsonDataFromFile, toolTipFormatter } from '../Utility';
+import { deleteCases, fetchBookInCases, fetchFilteredCases, postBookInCase, updateCase } from '../services/API';
 import Skeleton from './Skeleton';
 import DateEditor from './DateEditor';
 import { Type } from 'react-bootstrap-table2-editor';
 import { useGlobalData } from '../services/GlobalContext';
-import ImportModal from './ImportModal';
-import { getClientAssigniesOfRole } from '../services/Common';
-import AddBookInCaseModal from '../components/AddBookInCaseModal';
-import AssignmentEditModal from './AssignmentEditModal';
+import { availableAssigneesOptions, getClientAssigneesOfRole } from '../services/Common';
+import { Comparator } from 'react-bootstrap-table2-filter';
+import { useWorkFlowAssignees } from '../customHooks/customHooks';
 
-const XmlNonXmlTab = (props) => {
-  const {labels, tab, showUserCasesOnly } = props;
-  const [searchTerm, setSearchTerm] = React.useState('');
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [xml_nonXmlData, setXml_nonXmlData] = React.useState([]);
-  const [dupXml_nonXmlData, setDupXml_nonXmlData] = React.useState([]);
-  const [selectedXmlCases, setSelectedXmlCases] = React.useState([]);
-  const [loading, setLoading] = React.useState(false);
-  const [showImportModal, setShowImportModal] = React.useState(false);
-  const {currentClientId, allClients, users,loggedUserName} = useGlobalData();
-  const [selectedClientId, setSelectedClientId] = React.useState(currentClientId);
-  const [multiassignModalShow, setMultiassignModalShow] = React.useState(false);
-  
-  // Fetch XML data
-  const fetchXmlNonXmlData = React.useCallback(async () => {
-    setLoading(true);
-    try {
-      const results = await fetchBookInCases(currentClientId, tab);
-      if (results && results.length > 0) {
-        const xml_nonXmlData = showUserCasesOnly ? results.filter(item => item.bookInAssignedTo === loggedUserName) : results;
-        setXml_nonXmlData(xml_nonXmlData);
-        setDupXml_nonXmlData(xml_nonXmlData);
+const ExportModal = lazy(() => import('./ExportModal'))
+const AssignmentEditModal = lazy(() => import('./AssignmentEditModal'));
+const ImportModal = lazy(() => import('./ImportModal'))
+const AddCaseModal = lazy(() => import('./AddCaseModal'))
+const PageTitle = lazy(() => import('./PageTitle'))
+const TrackTable = lazy(() => import('./TrackTable'));
+
+
+const XmlNonXmlTab = ({ labels, tab, showUserCasesOnly, hasIntake_Review_Feature }) => {
+  const [modals, setModals] = useState({
+      import:false,
+      add:false,
+      assign:false,
+      export:false
+    })
+  const [xml_nonXmlData, setXml_nonXmlData] = useState([]);
+  const [selectedXmlCases, setSelectedXmlCases] = useState([]);
+  const [loading, setLoading] = useState(false)
+  const {currentClientId, users,loggedUserName} = useGlobalData();
+  const [hideFilters, setHideFilters] = useState(true)
+  const [page, setPage] = useState(1);
+  const [sizePerPage, setSizePerPage] = useState(100);
+  const [totalSize, setTotalSize] = useState(0);
+  const [filterSelected, setFilterSelected] = useState({})
+  const {triages} = useWorkFlowAssignees()
+
+  const {isAdminOrManager} = useGlobalData();
+
+  const filterRegistryRef = useRef([]);
+  const isClearingFiltersRef = useRef(false);
+
+  const registerFilter = (filter, type) => {
+    if (!filter) return;
+    const exists = filterRegistryRef.current.some(
+      f => f.filter === filter
+    );
+
+    if (!exists) {
+      filterRegistryRef.current.push({ type, filter });
+    }
+  }
+
+  const clearFilters = async() => {
+    isClearingFiltersRef.current = true;
+    Object.entries(filterRegistryRef.current).forEach(([key, value]) => {
+      if(Array.isArray(value)){
+        filterRegistryRef.current[key] = []
       }else{
-        setXml_nonXmlData([]);
-        setDupXml_nonXmlData([]);
+        const {filter, type} = value
+        try {
+        if (filter) {
+          switch (type?.toLowerCase()) {
+            case 'date':
+              filter({ date: '', comparator: Comparator.EQ });
+              break;
+            case 'number':
+              filter({ number: "", comparator: Comparator.EQ });
+              break;
+            case 'select':
+              filter([]);
+              break;
+            default:
+              filter("");
+              break;
+          }
+        }
+      } catch (e) {}
+      }
+    });     
+    await fetchXmlNonXmlData();
+    setTimeout(() => {
+      isClearingFiltersRef.current = false;
+    }, 500);
+  }
+  // Fetch XML or NON-XML data
+  const fetchXmlNonXmlData = useCallback(async () => {
+    if(!tab || !currentClientId)return;
+    setLoading(true)
+    try {
+      const bookInType = tab === 'all' ? null : tab;
+      const response = await fetchBookInCases(
+        currentClientId,
+        bookInType,
+        1,
+        100,
+        hasIntake_Review_Feature,
+        showUserCasesOnly ? loggedUserName : null
+      );
+      
+      const results = response.data;
+      setPage(response?.page);
+      setSizePerPage(response?.pageSize);
+      setTotalSize(response?.total);
+      
+      if (results?.length > 0) {
+        setXml_nonXmlData(results);
       }
     } catch (error) {
       console.error("Error fetching XML data:", error);
-    } finally {
+    }finally{
       setLoading(false);
     }
-  }, [currentClientId, showUserCasesOnly, loggedUserName, tab]);
+  }, [currentClientId, showUserCasesOnly, loggedUserName, tab, hasIntake_Review_Feature]);
 
-  React.useEffect(() => { 
-    fetchXmlNonXmlData();
-  }, [fetchXmlNonXmlData]);
+  React.useEffect(() => {fetchXmlNonXmlData()}, [fetchXmlNonXmlData]);
 
-   const toolTipFormatter = (cell, row, label) => {
-    
-    if(label.type === "checkbox"){      
-      return cell && (cell === 'true' || cell !== 'false') ? "Yes" : "No"
-    }
-    let value = cell ? cell : ""
-    if(label.label === "Days Open"){
-      const numberOfDaysCaseOpen = getDaysOpen(row);
-      return numberOfDaysCaseOpen      
-    }    
-    if(cell && label.type === 'date'){
-      value = cell.includes('T') ? cell.split('T')[0] : cell.split(' ')[0];
-    }
-    if(label.label === 'OM ID'){
-      value = "OM_" + row.id
-    }
-    return (
-    <span title={value}
-    style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'inline-block', maxWidth: label.width - 5 + 'px' }}>
-       {value}
-    </span>
-  )}
-  const handleModal = () =>{
-      setShowImportModal(!showImportModal);
+  const handleModal = (key) =>{
+    setModals((prev) => ({...prev,[key]: !prev[key]}));
   };
 
-  const onClientChange = (e) => {
-    const clientId = e?.target?.value;
-    clientId ? setSelectedClientId(clientId) : setSelectedClientId(currentClientId || '');
-  };
-
-   // Define handleImportFile function
   const handleImportFile = async(file) => {
-    // TODO: implement file import logic here
     if (!file) return;
-    let jsonData = await jsonDataFromFile(file);
+    let {jsonData,} = await jsonDataFromFile(file, true);
     if(jsonData && jsonData.length > 0){
-    const response = await postBookInCase(jsonData, selectedClientId, tab, xml_nonXmlData);
-    setDupXml_nonXmlData((prev) => [...prev, ...response]);
-    setXml_nonXmlData((prev) => [...prev, ...response]);
+    
+      const bookInType = tab === 'all' ? null : tab;
+      const response = await postBookInCase(jsonData, currentClientId, bookInType, xml_nonXmlData, hasIntake_Review_Feature ? 'Intake and Assessment' : 'BookIn');
+
+      setXml_nonXmlData((prev) => [...prev, ...response]);
     }else{
       alert("No data found in the file.");
     }
   };
 
-  const getBookInAssignies = () => {
-    if (!currentClientId || !users || users.length === 0) return [];
-    const role = tab === "xml" ? 'book in/xml' : 'book in/non-xml';
-    const assignies = getClientAssigniesOfRole(role, currentClientId, users);
-    if(!assignies || assignies.length === 0) return [];
-    return assignies.map(item => ({
-      value: item.username,
-      label: item.username ? item.username : 'None'
-    }));
-  };
+  const bookInAssignees = useMemo(() => {
+    if (!currentClientId || !users.length) return [];
 
-  // Define columns for TrackTable
-  const columns = [
-    { dataField: 'id', text: 'ID', editable: false, hidden:true, headerStyle: () => ({ width: '100px', minWidth: '100px' }) },
-    ...Object.entries(labels).map(([key]) => ({
+    if (tab === 'all') {
+      const combinedAssignees = [
+        ...getClientAssigneesOfRole('book in/xml', currentClientId, users),
+        ...getClientAssigneesOfRole('book in/non-xml', currentClientId, users)
+      ];
+
+      return combinedAssignees.filter((assignee, index, self) =>
+        index === self.findIndex((item) => item.username === assignee.username)
+      );
+    }
+
+    const role = tab === "xml" ? 'book in/xml' : 'book in/non-xml';
+    return getClientAssigneesOfRole(role, currentClientId, users);
+  }, [currentClientId, tab, users]);
+
+  const availableBookInAssignees = useMemo(() => availableAssigneesOptions(bookInAssignees),[bookInAssignees]);
+
+  const labelEntries = useMemo(() => Object.entries(labels), [labels]);
+
+  const columns = useMemo(() => [
+    ...labelEntries.map(([key, value]) => ({
       dataField: key,
-      text: labels[key].label,
-      editable: labels[key].label === "Days Open" ? false : true,
+      text: value.label,
+      hidden: value.hide,
+      editable: value.isEditable || isAdminOrManager,
+      ...(key === 'bookInAssignedTo' ? {
+        filterOptions: bookInAssignees
+      }: {}),
       editor : {
-        type: labels[key].type === "textarea" ? Type.TEXTAREA : labels[key].type === "checkbox" || labels[key].type === "select" ? Type.SELECT : Type.TEXT,
-        rows: labels[key].type === "textarea" ? 3 : undefined,
-        options: (labels[key].type === "checkbox" || labels[key].type === "select") && key !== 'bookInAssignedTo'? labels[key].options : key === 'bookInAssignedTo' ? getBookInAssignies() : undefined
+        type: value.type === "textarea" 
+        ? Type.TEXTAREA 
+        : value.type === "checkbox" || value.type === "select" 
+        ? Type.SELECT 
+        : value.type === 'date' 
+        ? Type.DATE 
+        : value.type === 'number' 
+        ? Type.NUMBER : Type.TEXT,
+        rows: value.type === "textarea" ? 3 : undefined,
+        options: key === 'bookInAssignedTo' ? availableBookInAssignees : key === 'triageAssignedTo' ? availableAssigneesOptions(triages) : value.options
       },
-      headerStyle: () => ({ width: labels[key].width+'px', minWidth: '100px' }),
-      ...(labels[key].type === 'date' ? { editorRenderer: (editorProps, value) => <DateEditor { ...editorProps } value={ value } /> } : {}),
-      formatter: (cell, row) => toolTipFormatter(cell, row, labels[key]),
-      sort:  labels[key].label === "Days Open" ? true : false,
-      ...( labels[key].label === "Days Open" ? {
+      headerStyle: () => ({ width: value.width+'px', minWidth: '100px' }),
+      ...(value.type === 'date' ? 
+        { editorRenderer: (editorProps, value) => <DateEditor { ...editorProps } value={ value } /> } 
+        : {}),
+      formatter: (cell, row) => toolTipFormatter(cell, row, value),
+      sort:  value.label === "Days Open",
+      ...(value.label === "Days Open" ? {
         sortValue: (cell, row) => {
           return getDaysOpen(row);
         },
@@ -129,7 +190,7 @@ const XmlNonXmlTab = (props) => {
     })),
     {
       dataField: 'bookInWorkStatus', 
-      text: 'Status', 
+      text: 'Work Status', 
       editable: true,
       editor: {
         type: Type.SELECT,
@@ -141,44 +202,33 @@ const XmlNonXmlTab = (props) => {
       },
       headerStyle: () => ({ width: '100px', minWidth: '100px' })
     }
-    // Add more columns as needed
-  ];
+  ],[labelEntries, isAdminOrManager, bookInAssignees, availableBookInAssignees, triages]);
 
   const handleDelete = async() => {
-    if(!selectedXmlCases || selectedXmlCases.length === 0)return;
+    if(!selectedXmlCases?.length) return;
     await deleteCases(selectedXmlCases);
+    const deletedCases = new Set(selectedXmlCases)
+    setXml_nonXmlData((prev) => prev.filter(item => !deletedCases.has(item.id)));
     setSelectedXmlCases([]);
-    const refreshData = dupXml_nonXmlData.filter(item => !selectedXmlCases.includes(item.id));
-    setXml_nonXmlData(refreshData);
-    setDupXml_nonXmlData(refreshData);
-  };
-
-  const handleExport = () => {
-    if (!xml_nonXmlData.length) return;
-    let dataToDownload = xml_nonXmlData;
-
-    if(selectedXmlCases && selectedXmlCases.length > 0){
-      dataToDownload = dataToDownload.filter(item => selectedXmlCases.includes(item.id));
-    }
-    exportToCSV(dataToDownload, `${tab.toUpperCase()}_intake_cases_${new Date().toISOString().slice(0, 10)}.csv`, tab);
   };
 
   const handleSubmitBokInCase = async(formData)=>{
-     const res = await postBookInCase(formData, currentClientId, tab, []);    
+    const bookInType = tab === 'all' ? null : tab;
+    const res = await postBookInCase(formData, currentClientId, bookInType, [], hasIntake_Review_Feature ? 'Intake and Assessment' : 'BookIn');
+    
     if(res){
       const appendData = [res]
       setXml_nonXmlData(prev => [...prev, ...appendData]);
-      setDupXml_nonXmlData(prev => [...prev, ...appendData]);
       alert('Data saved successfully!')
-      setShowAddModal(false);
+      return true
     }else{
       alert('Failed to save the data');
+      return false;
     }
   }
 
-  const updateBookInAssigniee = async(assignee) => {
+  const updateBookInAssignee = async(assignee) => {
     if(!assignee){
-      alert("Please select an assigniee.");
       return;
     }
     const updatedData = xml_nonXmlData.filter(item => selectedXmlCases.includes(item.id))
@@ -186,91 +236,118 @@ const XmlNonXmlTab = (props) => {
     try {
       await updateCase(updatedData);
       setXml_nonXmlData(prev => {
-        const nonUpdatedData = prev.filter(item => !selectedXmlCases.includes(item.id));
-        return [...nonUpdatedData, ...updatedData];
+      const map = new Map(prev.map(item => [item.id, item]));
+
+      updatedData.forEach(item => {
+        map.set(item.id, item);
       });
-      setDupXml_nonXmlData(prev => {
-        const nonUpdatedData = prev.filter(item => !selectedXmlCases.includes(item.id));
-        return [...nonUpdatedData, ...updatedData];
-      });
+
+      return Array.from(map.values());
+    });
       setSelectedXmlCases([]);
-      setMultiassignModalShow(false);
-      alert("Assigniee updated successfully.");
+      handleModal('assign');
+      alert("Assignee updated successfully.");
     } catch (error) {
       console.error('Error updating cases:', error);
     }
   }
 
-  const addBookInCase = () => {
-    setShowAddModal(!showAddModal);
+  const handleTableChange = async (type, {filters, sortField,sortOrder, page, sizePerPage }) => {
+    setFilterSelected(filters)
+    if(isClearingFiltersRef.current){
+      return;
+    }
+    if(showUserCasesOnly){
+      filters = { ...filters, 
+          bookInAssignedTo: {
+            caseSensitive: false,
+            comparator: "=",
+            filterType: "SELECT",
+            filterVal : loggedUserName
+            }
+          };
+    }
+    const status = hasIntake_Review_Feature ? 'Intake and Assessment' : 'BookIn';
+    const bookInType = tab === 'all' ? null : tab;
+    try {
+      const res = await fetchFilteredCases(filters, page, sizePerPage, sortField, 
+        sortOrder, currentClientId, status, false, bookInType, showUserCasesOnly ? loggedUserName : null);
+      const updatedData = res.data;
+      setPage(res.page);
+      setSizePerPage(res.pageSize);
+      setTotalSize(res.total);
+      setXml_nonXmlData(updatedData);
+    } catch (error) {
+      console.error("Error applying table changes:", error);
+    }
   };
 
-  const handleSearch = (event) => {
-    if(event.target.value) {
-    const searchValue = event.target.value.toLowerCase();
-    setSearchTerm(event.target.value);
-    const searchedData = dupXml_nonXmlData.filter(item =>
-      Object.values(item).some(value =>
-        String(value).toLowerCase().includes(searchValue)
-      )
-    );    
-    setXml_nonXmlData(searchedData);
-    }else{
-      setSearchTerm('')
-      setXml_nonXmlData(dupXml_nonXmlData);
-    } 
-  };
+  const exportTitle = tab === 'all'
+    ? 'Export Intake & Assessment cases'
+    : 'Export ' + tab?.toUpperCase() + ' cases';
+
+  const exportLabel = `Select date range of ${
+    hasIntake_Review_Feature ? 'OMLS Email Received Date' : tab === 'non-xml' ? ' BookIn Receipt' : 'BookIn Received Date'
+  }:`;
+
+  
+  const exportMode = tab === 'all' ? 'bookInAll' : tab;
 
   return (
     <div>
-      {
-        showUserCasesOnly ? null :
-      <PageTitle title={tab} 
-      searchTerm={searchTerm}
-      addBookInCase={addBookInCase} 
-      handleModal={handleModal}
-      selectedCases={selectedXmlCases}
-      onDelete={handleDelete}
-      onExport={handleExport}
-      handleSearch={handleSearch}
-      setAssignModalShow={setMultiassignModalShow}
-      />
-    }
-      { loading ? <Skeleton /> : null}
-      {
-        xml_nonXmlData && xml_nonXmlData.length > 0 && !loading ?
-        <TrackTable cols={columns}
-        data={xml_nonXmlData} 
-        setSelectedCaseIds={setSelectedXmlCases}
-        selectedCaseIds={selectedXmlCases} 
-        setData={setXml_nonXmlData}
-        refreshData={fetchXmlNonXmlData}
-        /> : null
-      }
-      {!loading && xml_nonXmlData.length === 0 && (
-        <h4 className="text-center mb-4">No Cases Assigned/Found</h4>
-      )}
-      
-         <ImportModal show={showImportModal}
-          onClose={handleModal}
-          onShow={handleModal}
-          title={"Import XML file (Intake)"}
-          onFileChange={handleImportFile} 
-          selectedClient={selectedClientId}
-          onSelect={onClientChange}
-          clients={allClients}
+      <Suspense fallback={<Skeleton />}>
+        <PageTitle title={tab}
+        handleModal={handleModal}
+        selectedCases={selectedXmlCases}
+        onDelete={handleDelete}
+        hideFilters={hideFilters}
+        setHideFilters={setHideFilters}
+        clearFilters={clearFilters}
         />
-         <AddBookInCaseModal show={showAddModal}
-          onClose={() => setShowAddModal(false)} 
-          labels={labels} tab={tab} 
-          onSubmit={handleSubmitBokInCase}
-          getBookInAssignies={getBookInAssignies} />
-          
-          <AssignmentEditModal show={multiassignModalShow} 
-           onClose={() => setMultiassignModalShow(false)}
-           getAssignies={getBookInAssignies}
-           onSubmit={updateBookInAssigniee}
-           />
+        { loading ? <Skeleton /> :
+          <TrackTable cols={columns}
+          data={xml_nonXmlData} 
+          setSelectedCaseIds={setSelectedXmlCases}
+          selectedCaseIds={selectedXmlCases} 
+          setData={setXml_nonXmlData}
+          hideFilters={hideFilters}
+          onTableChange={handleTableChange}
+          page={page}
+          sizePerPage={sizePerPage}
+          totalCount={totalSize}
+          registerFilter={registerFilter}
+          clearFilters={clearFilters}
+          filterRegistryRef={filterRegistryRef}
+          /> 
+        }
+        <ImportModal show={modals.import}
+          onClose={() => handleModal('import')}
+          title={tab === 'all' ? "Import Intake file" : "Import XML file (Intake)"}
+          onFileChange={handleImportFile}
+        />
+        <AddCaseModal show={modals.add}
+        onClose={() => handleModal('add')} 
+        labels={labels} tab={tab} 
+        onSubmit={handleSubmitBokInCase}
+        assignees={availableBookInAssignees} /> 
+        <AssignmentEditModal show={modals.assign} 
+          onClose={() => handleModal('assign')}
+          assignees={availableBookInAssignees}
+          onSubmit={updateBookInAssignee}
+        />
+
+        
+        <ExportModal 
+          show={modals.export}
+          handleClose={() => handleModal('export')} 
+          title={exportTitle}
+          label={exportLabel}
+          tab={exportMode}
+          filterSelected={filterSelected}
+          bookInAssignedTo={showUserCasesOnly ? loggedUserName : null}
+          columns={columns}
+        />
+      </Suspense>
     </div>
   )
 }

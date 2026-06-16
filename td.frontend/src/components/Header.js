@@ -1,20 +1,25 @@
 import 'bootstrap/dist/css/bootstrap.min.css';
 import { Navbar, Container, Nav } from 'react-bootstrap';
 import '../styles/Header.css';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import ClientSelectModal from './ClientSelectModal';
 import { useGlobalData } from '../services/GlobalContext';
-import { getInitials } from '../Utility';
 import ToolTipOverlay from './ToolTipOverlay';
 import { NavLink } from 'react-router-dom';
+import { getInitials } from '../services/Helpers';
 
 const Header = () => {
   const [show, setShow] = useState(false);
   const [clientName, setClientName] = useState('');
   const [userAssociatedClients, setUserAssociatedClients] = useState([]);
-  const initials = getInitials(localStorage.getItem('userName'));
-  const {allClients, currentClientId, isAdmin, isManager, users, fetchEmployees, hasBookInFeature,
-    hasTriageFeature} = useGlobalData();
+  const initials = useMemo(() => getInitials(localStorage.getItem('userName')), []);
+  const {allClients, currentClientId, isAdmin, isManager, users, hasBookInFeature,
+    hasTriageFeature, user, toSkipClientCases} = useGlobalData();
+  const [canSwitchClient, setCanSwitchClient] = useState(false);
+
+  const hasIntake_Review_Feature = useMemo(() => {
+    return hasBookInFeature && hasTriageFeature;
+  }, [hasBookInFeature, hasTriageFeature])
     
   useEffect(() => {
     if(currentClientId){
@@ -22,10 +27,15 @@ const Header = () => {
       if (client) setClientName(client.name);
     }
     const userEmail = localStorage.getItem('userEmail')
-    const currentUser = users.filter((user) => user.email === userEmail.toString());
-    
-    if (currentUser && currentUser.length > 0) {
-      setUserAssociatedClients(currentUser);
+    if(users && users.length && userEmail) {
+      const userDetails = users.find((user) => user.email === userEmail.toString() && user.permission?.trim() === "Admin");
+      if(userDetails){
+        setCanSwitchClient(true);
+      }
+      const currentUser = users.filter((user) => user.email === userEmail.toString());      
+      if (currentUser && currentUser.length > 0) {
+        setUserAssociatedClients(currentUser);
+      }
     }
   },[allClients, currentClientId, users]);
 
@@ -33,15 +43,12 @@ const Header = () => {
     setShow(!show);
     if(client && typeof client === 'number'){
       localStorage.setItem("currentClient", client);
-      window.location.reload();
+       window.location.href = '/'; // Redirect to the Dashboard
     }    
-  }
-  const handleNavClick = async () => {
-   await fetchEmployees();
   }
  
   return (
-    <Navbar bg="primary" variant="dark" expand="sm" fixed="top">
+    <Navbar className="app-header" expand="sm" fixed="top">
       <Container fluid>
         <Navbar.Toggle aria-controls="responsive-navbar-nav" className="order-1" />
         {
@@ -50,14 +57,22 @@ const Header = () => {
           <NavLink
             className={({ isActive }) => (isActive ? 'active ' : '') + 'me-2'}
             to="/admin"
-            onClick={handleNavClick}
           >
             Admin
           </NavLink>
-          <span className="profile" >{initials}</span>
+          <span className="profile profile-button" >{initials}</span>
         </div> : null 
         }
         <Navbar.Collapse id="responsive-navbar-nav" className="order-3">
+          <div className="brand-block">
+            <div className="safetrack-logo" aria-label="SafeTrack">
+              <span className="safetrack-mark" aria-hidden="true" />
+              <span>
+                <strong>Safe</strong>Track
+                <small>case workflow</small>
+              </span>
+            </div>
+          </div>
            {
               clientName ? (
                 <h6
@@ -68,63 +83,80 @@ const Header = () => {
                 </h6>
               ) : null
             }
-          <Nav className="me-auto nav nav-tabs">
+          <Nav className="me-auto app-nav">
             <NavLink
-              className={({ isActive }) => (isActive ? 'active ' : '') + 'mb-2 mb-lg-0 nav-item nav-link'}
-              to="/" onClick={handleNavClick}
+              className={({ isActive }) => (isActive ? 'active ' : '') + 'mb-2 mb-lg-0 nav-item nav-link nav-dashboard'}
+              to="/"
             >
+              <span className="nav-icon" />
               Dashboard
             </NavLink>
             {
               isAdmin || isManager ? 
             <NavLink
-              className={({ isActive }) => (isActive ? 'active ' : '') + 'mb-2 mb-lg-0 nav-item nav-link'}
-              to="/all-cases" onClick={handleNavClick}              
+              className={({ isActive }) => (isActive ? 'active ' : '') + 'mb-2 mb-lg-0 nav-item nav-link nav-cases'}
+              to="/all-cases"
             >
+              <span className="nav-icon" />
               All Cases
             </NavLink> : null
             }
             <NavLink
-              className={({ isActive }) => (isActive ? 'active ' : '') + 'mb-2 mb-lg-0 nav-item nav-link'}
-              to="/my-cases" onClick={handleNavClick}              
+              className={({ isActive }) => (isActive ? 'active ' : '') + 'mb-2 mb-lg-0 nav-item nav-link nav-my-cases'}
+              to="/my-cases"              
             >
+              <span className="nav-icon" />
               My Cases
             </NavLink>
-            {
-             (isAdmin || isManager) && hasTriageFeature?
-            <NavLink
-              className={({ isActive }) => (isActive ? 'active ' : '') + 'nav-item nav-link'}
-              to="/triage-cases" onClick={handleNavClick}
-            >
-              Triage Cases
-            </NavLink> : null
-            }
             {
               hasBookInFeature &&
              (isAdmin || isManager) ? 
               <NavLink
-              className={({ isActive }) => (isActive ? 'active ' : '') + 'nav-item nav-link'}
-              to="/book-in" onClick={handleNavClick}
+              className={({ isActive }) => (isActive ? 'active ' : '') + 'nav-item nav-link nav-bookin'}
+              to="/book-in"
             >
-              Book In
+              <span className="nav-icon" />
+              { hasIntake_Review_Feature ? "Intake & Assessment" : "Book In" }
             </NavLink> : null
+            }
+            {
+            hasTriageFeature && (isAdmin || isManager || user?.assignTriage) ?
+            <NavLink
+              className={({ isActive }) => (isActive ? 'active ' : '') + 'nav-item nav-link nav-triage'}
+              to="/triage-cases"
+            >
+             <span className="nav-icon" />
+             {hasIntake_Review_Feature ? "Review Cases" : "Triage Cases"}
+            </NavLink> : null
+            }
+            {
+              toSkipClientCases &&  (isAdmin || isManager) ?
+              <NavLink
+                className={({ isActive }) => (isActive ? 'active ' : '') + 'nav-item nav-link nav-cases'}
+                to="/client-cases"
+              >
+                <span className="nav-icon" />
+                Client Cases
+              </NavLink> : null
             }
             {isAdmin || isManager ?
             <NavLink
-              className={({ isActive }) => (isActive ? 'active ' : '') + 'nav-item nav-link'}
-              to="/employees"  onClick={handleNavClick}            
+              className={({ isActive }) => (isActive ? 'active ' : '') + 'nav-item nav-link nav-employees'}
+              to="/employees"             
             >
+              <span className="nav-icon" />
               Employee Tracker
             </NavLink> : null
             }
           </Nav>
-          <Nav className="ms-auto align-items-center d-none d-sm-flex nav-tabs">            
+          <Nav className="ms-auto align-items-center d-none d-sm-flex app-nav app-nav-right">
           {
             isAdmin ?
             <NavLink
-              className={({ isActive }) => (isActive ? 'active ' : '') + 'nav-item nav-link'}
-              to="/admin" onClick={handleNavClick}
+              className={({ isActive }) => (isActive ? 'active ' : '') + 'nav-item nav-link nav-admin'}
+              to="/admin"
             >
+              <span className="nav-icon" />
               Admin
             </NavLink>
             : null }
@@ -135,7 +167,7 @@ const Header = () => {
         </Navbar.Collapse>
       </Container>
       {
-        isAdmin || (userAssociatedClients && userAssociatedClients.length > 1) ?
+        isAdmin || canSwitchClient || (userAssociatedClients && userAssociatedClients.length > 1) ?
           <ClientSelectModal open={show} onSelect={handleClientClick} onClose={handleClientClick} /> : null
       }
     </Navbar>

@@ -6,8 +6,8 @@ export const PASSWORD = process.env.NODE_APP_AZURE_MYSQL_PASSWORD;
 export const DB = process.env.NODE_APP_AZURE_MYSQL_DATABASE;
 export const dialect = "mysql";
 export const pool = {
-  max: 5,
+  max: 25,
   min: 0,
-  acquire: 30000,
+  acquire: 60000,
   idle: 10000
 };

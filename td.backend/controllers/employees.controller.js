@@ -1,13 +1,12 @@
 import { formattedIST } from "../common.js";
 import dB from "../models/index.js";
-const extractedDate = formattedIST();
 
 const Employees = dB.employeeTracker;
 
 export async function create(req, res) {
   try {
-    const createdOn = extractedDate;
-    const { username, email, projectId, level, permission, createdBy, assignTriage } = req.body;
+    const createdOn = formattedIST();
+    const { username, email, projectId, level, permission, createdBy, assignTriage, target, triageTarget } = req.body;
     const existingEmployee = await Employees.findOne({
       where: { email, projectId }
     });
@@ -22,7 +21,7 @@ export async function create(req, res) {
       permission,
       assignTriage,
       createdBy,
-      createdOn
+      createdOn, target, triageTarget
     });
     
     res.status(201).json(employee);
@@ -57,8 +56,7 @@ export async function findOne(req, res) {
 export async function update(req, res) {
   try {
     const id = req.params.id;
-    const modifiedOn = extractedDate;
-    // Assume formattedIST is a util function imported elsewhere
+    const modifiedOn = formattedIST();
     const updateData = { ...req.body, modifiedOn };
     const [updated] = await Employees.update(updateData, { where: { id } });
     if (updated) {

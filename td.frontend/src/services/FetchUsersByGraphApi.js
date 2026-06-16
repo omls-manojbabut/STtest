@@ -52,28 +52,24 @@ export const getUsers = async () => {
   }
 };
 
-export const getUserMails = async(sinceDateTime) => {  
-  // const url = 'https://graph.microsoft.com/v1.0/me/messages';
-  // https://graph.microsoft.com/v1.0/me/messages?$filter=receivedDateTime ge 2025-09-07T14:23:00Z&$orderby=receivedDateTime desc&$top=100
-  let url = `https://graph.microsoft.com/v1.0/me/messages?$filter=receivedDateTime ge ${sinceDateTime}&$orderby=receivedDateTime desc&$top=50`;
-  let allMails = [];
-  const accessToken = await getAccessToken();
-  if(!accessToken){
-    alert('No access token available. Please login first.')
-    return;
+export const getUserName = (displayName, graphUsers) => {
+  if(graphUsers && graphUsers.length){
+    const Name = displayName?.trim().toLowerCase().split(' ')?.filter(u => u && u !== 'dr.' && u !== 'Dr.')
+    const user = graphUsers.find(user => {
+      const userDisplay = user.displayName?.trim().toLowerCase();
+      if(displayName?.trim().toLowerCase() === userDisplay){
+        return true;
+      }else{
+      const userParts = userDisplay.split(' ').filter(u => u);
+      const hasCommonPart = userParts.some(item => Name.includes(item.trim()));
+      const startsOrEndsMatch = userDisplay.startsWith(Name[0]) && userDisplay.endsWith(Name[Name.length -1]);
+      return hasCommonPart && startsOrEndsMatch;
+    }
   }
-
-  while(url){
-    const response = await axios.get(url, {
-      headers: {
-        Authorization: `Bearer ${accessToken}`
-      }
-    });
-    allMails = allMails.concat(response.data.value);
-    url = response.data['@odata.nextLink'];
+    );
+    if(user){
+      return user.displayName
+    }
   }
-  const mails = allMails?.filter(mail => 
-    (mail.ccRecipients && mail.ccRecipients[0]?.emailAddress?.address === 'DL-OMLS-Cipla_Non-XML_Book-in@orcimedlifesciences.com') ||
-    (mail.toRecipients && mail.toRecipients[0]?.emailAddress?.address === 'DL-OMLS-Cipla_Non-XML_Book-in@orcimedlifesciences.com'));
-  return mails;
+  return displayName;
 };

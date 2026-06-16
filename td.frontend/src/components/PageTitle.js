@@ -2,75 +2,58 @@ import React from 'react'
 import { useGlobalData } from '../services/GlobalContext';
 
 const PageTitle = (props) => {
-  const { searchTerm, handleSearch, addBookInCase, title, handleModal, selectedCases, onDelete, onExport,setAssignModalShow } = props;  
-  const {isAdmin, isManager} = useGlobalData();
+  const {  title, handleModal, selectedCases, onDelete,
+    setHideFilters, hideFilters, clearFilters } = props;  
+  const {isAdmin, isManager, hasBookInFeature, hasTriageFeature} = useGlobalData();
 
   return (
-    <div className="d-flex flex-wrap align-items-center my-3 gap-2">   
-      {/* <div> */}
+    <div className="d-flex flex-wrap align-items-center my-3 gap-2"> 
       {
-        (isAdmin || isManager) && title === "xml" ?         
+        (isAdmin || isManager) && (title === "xml" || !title.toLowerCase().includes("xml")) ?
         <button
+          hidden={hasBookInFeature && hasTriageFeature}
           className="btn btn-primary"
-          onClick={handleModal}
+          onClick={() => handleModal('import')}
         >
          Import File
         </button> : null
         }
-        {/* {
-        allowFetchMails && title === "non-xml"?         
         <button
-          className="btn btn-primary"
-          onClick={handleModal}
+          className="btn btn-light"
+          onClick={() => {
+            setHideFilters(!hideFilters)
+            if (!hideFilters) {
+              clearFilters();
+            }
+          }}
         >
-         {title === "xml" ? 'Import File' : "Fecth Emails and Assign"}
-        </button> : null
-        } */}
-        
-        <input
-          type="text"
-          placeholder="Search..."
-          className="form-control"
-          value={searchTerm}
-          onChange={handleSearch}
-          style={{ flex: 1, marginRight: '16px', maxWidth: '350px', paddingRight: '30px' }}
-          />
-          {searchTerm && (
-            <span
-              onClick={handleSearch}
-              className='clear-search'
-              aria-label="Clear search"
-              tabIndex={0}
-              role="button"
-              onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && handleSearch}
-            >
-              ×
-            </span>
-           )} 
-        {/* </div> */}
+          {hideFilters ? "Apply Filters" : "Clear Filters"}
+        </button>
         <div  className='d-flex flex-wrap align-items-center gap-2 ms-auto'>
           {
           isAdmin || isManager ? 
-        <button className="btn btn-success" onClick={addBookInCase}>
-          Book In New Case {"("+title.toUpperCase()+")"}
+        <button className="btn btn-success" onClick={() => handleModal('add')}>
+          {title === 'all'
+            ? 'Add Case'
+            : (title.toLowerCase().includes("xml") ? "Book In New Case" : "Add ") + " ("+ title.toUpperCase() +")"}
         </button> 
         : null}
         {
-          selectedCases && selectedCases.length > 0 &&
-          <button className="btn btn-primary" onClick={() => setAssignModalShow(true)}>
+          selectedCases && selectedCases.length > 0 && (isAdmin || isManager) && (title === 'all' || title.toLowerCase().includes("xml")) ?
+          <button className="btn btn-primary" onClick={() => handleModal("assign")}>
             Re-assign {'('+ selectedCases.length + ')'}
-          </button> 
+          </button> : null
         }
-        <button className="btn btn-secondary" onClick={onExport} >
-          Export {selectedCases.length ?'('+ selectedCases.length + ')' : 'All'}
-        </button> 
-        {/* {isAdmin || isManager ?  */}
+        <button className="btn btn-secondary" onClick={() => handleModal('export')} >
+          Export
+        </button>
+        {isAdmin || isManager ? 
         <button className="btn btn-danger" onClick={onDelete}>
           Delete {selectedCases.length ?'('+ selectedCases.length + ')' : ''}
         </button> 
-        {/* : null} */}
+        : null}
          </div>
-         </div>
+    </div>
   )
 }
 

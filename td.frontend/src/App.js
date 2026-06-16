@@ -1,24 +1,29 @@
 "use client";
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import { AuthenticatedTemplate, UnauthenticatedTemplate} from '@azure/msal-react';
 import './App.css';
-import Header from './components/Header';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
-import Dashboard from './pages/Dashboard';
-import AllCases from './pages/AllCases';
-import MyCases from './pages/MyCases';
-import Employeetracker from './pages/Employeetracker';
-import Admin from './pages/Admin';
-import Login from './Login';
-import TriageCases from './pages/TriageCases';
-import BookIn from './pages/BookIn';
-import ErrorBoundary from './components/ErrorBoundary';
+import Skeleton from './components/Skeleton';
+
+const ErrorBoundary = lazy(() => import('./components/ErrorBoundary'))
+const Header = lazy(() => import('./components/Header'))
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const AllCases = lazy(() => import('./pages/AllCases'))
+const MyCases = lazy(() => import('./pages/MyCases'))
+const Employeetracker = lazy(() => import('./pages/Employeetracker'))
+const Admin = lazy(() => import('./pages/Admin'))
+const TriageCases = lazy(() => import('./pages/TriageCases'))
+const BookIn = lazy(() => import('./pages/BookIn'))
+const Login = lazy(() => import('./Login'))
+const ClientWorkFlowCases = lazy(() => import('./pages/ClientWorkFlowCases'))
+
 function App() {
   return (
     <div className="App">
       <AuthenticatedTemplate>
       <div className="main-content">
         <Router>
+        <Suspense fallback={<Skeleton />}>
         <ErrorBoundary>
         <Header />
           <Routes>
@@ -29,13 +34,21 @@ function App() {
             <Route path="/admin" element={<Admin />} />
             <Route path="/triage-cases" element={<TriageCases />} />
             <Route path="/book-in" element={<BookIn />} />
+            <Route path="/client-cases" element={<ClientWorkFlowCases />} />
           </Routes>
+          <footer className="app-footer">
+            <span>Powered by:</span>
+            <img src="/ocmlsLogo.png" alt="OrciMed Life Sciences" className="footer-logo" />
+          </footer>
           </ErrorBoundary >
+          </Suspense>
         </Router>
       </div>
       </AuthenticatedTemplate>
       <UnauthenticatedTemplate>
+        <Suspense fallback={'Loading...'}>
         <Login />
+        </Suspense>
       </UnauthenticatedTemplate>
     </div>
   );

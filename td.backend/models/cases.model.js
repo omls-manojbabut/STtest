@@ -32,7 +32,7 @@ export default (sequelize, DataTypes) => {
       type: DataTypes.DATE,
       allowNull: true
     },
-    deStartedAt:{
+    deStartedAt: {
       type: DataTypes.DATE,
       allowNull: true
     },
@@ -40,7 +40,7 @@ export default (sequelize, DataTypes) => {
       type: DataTypes.STRING,
       allowNull: true
     },
-    deStatus:{
+    deStatus: {
       type: DataTypes.STRING,
       allowNull: true
     },
@@ -108,6 +108,14 @@ export default (sequelize, DataTypes) => {
       type: DataTypes.TEXT,
       allowNull: true
     },
+    commentsBookIn: {
+      type: DataTypes.TEXT,
+      allowNull: true
+    },
+    commentsTriage: {
+      type: DataTypes.TEXT,
+      allowNull: true
+    },
     isCaseOpen: {
       type: DataTypes.BOOLEAN,
       allowNull: true,
@@ -137,15 +145,15 @@ export default (sequelize, DataTypes) => {
       type: DataTypes.STRING,
       allowNull: true
     },
-    ORD:{
+    ORD: {
       type: DataTypes.DATE,
       allowNull: true
     },
-    Country:{
+    Country: {
       type: DataTypes.STRING,
       allowNull: true
     },
-    Partner:{
+    Partner: {
       type: DataTypes.STRING,
       allowNull: true
     },
@@ -218,9 +226,8 @@ export default (sequelize, DataTypes) => {
       allowNull: true
     },
     manualBookIn: {
-      type: DataTypes.BOOLEAN,
+      type: DataTypes.STRING,
       allowNull: true,
-      defaultValue: false
     },
     bookInAssignedDate: {
       type: DataTypes.DATE,
@@ -270,16 +277,12 @@ export default (sequelize, DataTypes) => {
       type: DataTypes.DATE,
       allowNull: true
     },
-    bookInCompletedDate: {
-      type: DataTypes.DATE,
-      allowNull: true
-    },
     bookInStatus: {
       type: DataTypes.STRING,
       allowNull: true
     },
     no_of_cases_created: {
-      type: DataTypes.INTEGER,
+      type: DataTypes.STRING,
       allowNull: true
     },
     TAT_date: {
@@ -314,7 +317,7 @@ export default (sequelize, DataTypes) => {
       type: DataTypes.STRING,
       allowNull: true,
     },
-    outlookId:{
+    outlookId: {
       type: DataTypes.STRING,
       allowNull: true,
     },
@@ -354,7 +357,104 @@ export default (sequelize, DataTypes) => {
       type: DataTypes.DATE,
       allowNull: true
     },
-  },{
+    DEComment: {
+      type: DataTypes.TEXT,
+      allowNull: true
+    },
+    QRComment: {
+      type: DataTypes.TEXT,
+      allowNull: true
+    },
+    MRComment: {
+      type: DataTypes.TEXT,
+      allowNull: true
+    },
+    workflow: {
+      type: DataTypes.TEXT,
+      allowNull: true
+    },
+    productName: {
+      type: DataTypes.TEXT,
+      allowNull: true
+    },
+    primaryEvent: {
+      type: DataTypes.TEXT,
+      allowNull: true
+    },
+    frd: {
+      type: DataTypes.DATE,
+      allowNull: true
+    },
+    isHighPriority: {
+      type: DataTypes.BOOLEAN,
+      allowNull: true,
+      defaultValue: false
+    },
+    significance: {
+      type: DataTypes.TEXT,
+      allowNull: true
+    }, 
+    rctNumber: {
+      type: DataTypes.STRING,
+      allowNull: true
+    },
+    region: {
+      type: DataTypes.STRING,
+      allowNull: true
+    },
+    version: {
+      type: DataTypes.STRING,
+      allowNull: true
+    },
+    is_globalMatrix: {
+      type: DataTypes.BOOLEAN,
+      allowNull: true
+    },
+    partnerDueDate: {
+      type: DataTypes.DATE,
+      allowNull: true
+    },
+    is_SourceDocshared: {
+      type: DataTypes.BOOLEAN,
+      allowNull: true
+    },
+    regulatoryTimeLines: {
+      type: DataTypes.STRING,
+      allowNull: true
+    },
+    nonCompanysuspectDrug: {
+      type: DataTypes.STRING,
+      allowNull: true
+    },
+    is_pregnancyCase: {
+      type: DataTypes.BOOLEAN,
+      allowNull: true
+    },
+      senderOrganizationCode: {
+      type: DataTypes.STRING,
+      allowNull: true
+    },
+    studyType: {
+      type: DataTypes.STRING,
+      allowNull: true
+    },
+    activityDueDate: {
+      type: DataTypes.DATE,
+      allowNull: true
+    },
+    code: {
+      type: DataTypes.STRING,
+      allowNull: true
+    },
+    firstTriagePerformedBy: {
+      type: DataTypes.STRING,
+      allowNull: true
+    },
+    firstTriagePerformedDate: {
+      type: DataTypes.DATE,
+      allowNull: true
+    }
+  }, {
     timestamps: true
   });
 

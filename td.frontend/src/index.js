@@ -1,7 +1,6 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
-import App from './App';
 import reportWebVitals from './reportWebVitals';
 import { PublicClientApplication } from '@azure/msal-browser';
 import { MsalProvider } from '@azure/msal-react';
@@ -9,8 +8,11 @@ import { msalConfig } from './authConfig';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import 'react-bootstrap-table-next/dist/react-bootstrap-table2.min.css';
 import { GlobalProvider } from './services/GlobalContext';
+import Skeleton from './components/Skeleton';
 
 export const msalInstance = new PublicClientApplication(msalConfig);
+
+const App = lazy(() => import('./App'))
 
 async function main() {
   try {
@@ -21,7 +23,9 @@ async function main() {
       <React.StrictMode>
         <MsalProvider instance={msalInstance}>
           <GlobalProvider>
-            <App />
+            <Suspense fallback={<Skeleton />}>
+              <App />
+            </Suspense>
           </GlobalProvider>
         </MsalProvider>
       </React.StrictMode>
@@ -35,5 +39,3 @@ main();
 // to log results (for example: reportWebVitals(console.log))
 // or send to an analytics endpoint. Learn more: https://bit.ly/CRA-vitals
 reportWebVitals();
-
-

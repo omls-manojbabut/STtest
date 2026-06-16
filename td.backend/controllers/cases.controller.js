@@ -1,11 +1,138 @@
-import { Op } from "sequelize";
+import { Op, Sequelize } from "sequelize";
 import dB from "../models/index.js";
+import fs from 'fs';
+import csv from "csv-parser";
+import { processCaseData } from "../utility.js";
+
+const Clients = dB.clients;
 
 const Cases = dB.cases;
 
 export async function create(req, res) {
   try {
-    if (Array.isArray(req.body)) {
+    const {applyFilters, sortField, sortOrder, 
+      filtersToApply, project_id, status, isOpen, bookInType, 
+      isAll, bookInAssignedTo} = req.body;
+    
+    if((applyFilters && filtersToApply) || (sortField && sortOrder)){
+      const { page, sizePerPage } = req.body;
+      const offset = page && sizePerPage ? (parseInt(page) - 1) * parseInt(sizePerPage) : 0;
+      const limit = sizePerPage ? parseInt(sizePerPage) : 100;
+      
+      let whereClause = {project_id : project_id};
+      if (status) {
+        const statusArray = status.includes(',')
+          ? status.split(',').map(s => s.trim())
+          : status;        
+        whereClause.caseStatus = statusArray
+      }
+      if(isOpen){
+        whereClause.isCaseOpen = true;
+      }
+      if(bookInType){
+        whereClause.bookInType = bookInType;
+      }
+      if(bookInAssignedTo){
+        whereClause.bookInAssignedTo = bookInAssignedTo;
+      }
+      // Apply filters
+      const filters = filtersToApply ? filtersToApply : {};
+      Object.keys(filters).forEach((field) => {
+        const { value, comparator, type } = filters[field];        
+        if (value === undefined || value === null || String(value).trim() === '' || value === 'none') {          
+           whereClause[field] = {
+            [Op.or]: [
+              { [Op.is]: null},
+              { [Op.eq]: '' },
+              { [Op.eq]: 'none'}
+            ]
+          };
+        }else if(type === 'DATE'){
+          let start = null;
+          let end = null;
+          if(value.date?.from){
+            const startParsed = new Date(value.date.from);
+            const endParsed = value.date.to ? new Date(value.date.to) : new Date();
+
+            if (isNaN(startParsed.getTime()) || !value.date.from) return;
+            start = new Date(startParsed);
+            start.setHours(0, 0, 0, 0);
+
+            end = new Date(endParsed);
+            end.setHours(23, 59, 59, 999);
+
+          }else{          
+            const parsedDate = new Date(value.date);
+            
+            if (isNaN(parsedDate.getTime()) || !value.date) return;
+            start = new Date(parsedDate);
+            start.setHours(0, 0, 0, 0);
+
+            end = new Date(parsedDate);
+            end.setHours(23, 59, 59, 999);
+          }
+          if(comparator === 'LIKE'){
+            whereClause[field] = { 
+              [Op.between]: [start, end]
+            };
+          }
+        }else if(field === 'casesOpen'){            
+            // casesOpen is calculated from ird and today's date
+            whereClause[field] = Sequelize.where(
+              Sequelize.cast(
+                Sequelize.fn(
+                  'DATEDIFF',
+                  Sequelize.fn('CURDATE'),
+                  Sequelize.fn('DATE', Sequelize.col('ird_frd'))
+                ),
+                'CHAR'
+              ),
+              { [Op.like]: `%${value}%` }
+            );
+        }else if(Array.isArray(value) && value && value.length){
+          if(value.includes('none')){
+            whereClause[field] = {
+              [Op.or]: [
+                { [Op.in]: [...value, ''] },
+                { [Op.is]: null }
+              ]
+            };
+          }else{
+            whereClause[field] = {
+              [Op.in]: value
+            }
+          }
+        }else if(field === 'validity'){
+          whereClause[field] = {
+            [Op.eq] : value
+          }
+        }else {
+          whereClause[field] = {
+            [Op.substring]: value === 'true' ? 1 : value// handle boolean fields
+          }
+        }
+      });
+      let order = [];
+      if (sortField && sortOrder) {
+        order = [[sortField, sortOrder === 'desc' ? 'DESC' : 'ASC']];
+      }else{
+        order = [['createdAt', 'ASC']]
+      }
+      const { count, rows } = await Cases.findAndCountAll({
+        where: whereClause,
+        order: order,
+        ...(!isAll ? { limit: limit } : {}),
+        ...(!isAll ? { offset: offset } : {})
+      });
+      console.log("filtered/sorted rows fetched", count);
+      res.status(201).json({
+        total: count,
+        page,
+        pageSize: limit,
+        data: rows,
+      });
+      return;
+    }else if (Array.isArray(req.body)) {
       if (req.body.length === 0) {
         return res.status(400).json({ error: 'Cases array is required' });
       }
@@ -16,6 +143,7 @@ export async function create(req, res) {
       res.status(201).json(createdCase);
     }
   } catch (error) {
+    console.error("Error creating case:", error);
     res.status(500).send(error.message);
   }
 }
@@ -25,6 +153,9 @@ export async function findAll(req, res) {
     let where = {};
     if (req.query.isOpen) {
       where.isCaseOpen = true;
+    }
+    if(req.query.isClosed){
+      where.isCaseOpen = false
     }
     if (req.query.project_id) {
       where.project_id = req.query.project_id;
@@ -39,11 +170,22 @@ export async function findAll(req, res) {
     if(req.query.bookInType){
       where.bookInType = req.query.bookInType;
     }
+    if(req.query.bookInAssignedTo){
+      where.bookInAssignedTo = req.query.bookInAssignedTo;
+      where.bookInCompletedAt = {
+        [Op.is]: null
+      }
+    }
 
     if(req.query.triage){
       where.caseStatus = req.query.triage;
     }
-    
+    if(req.query.triageAssignedTo){
+      where.triageAssignedTo = req.query.triageAssignedTo;
+    }
+     if(req.query.assignedTo && req.query.key){
+      where[req.query.key] = req.query.assignedTo;
+    }
     if(req.query.page && req.query.size){
       const limit = parseInt(req.query.size) || 500;  // default 50 per page
       const page = parseInt(req.query.page) || 1;
@@ -52,7 +194,7 @@ export async function findAll(req, res) {
         where,
         limit,
         offset,
-        order: [["createdAt", "DESC"]],
+        order: [["createdAt", "ASC"]],
       });
      res.json({
       total: count,
@@ -62,9 +204,6 @@ export async function findAll(req, res) {
     });
   }else{
     const cases = await Cases.findAll({ where });
-    if (req.query.isOpen && cases.length === 0) {
-      return res.status(404).json({ error: "Open Cases not found" });
-    }
     res.json(cases);
   }
   } catch (error) {
@@ -116,14 +255,20 @@ export async function findOne(req, res) {
   }
 }
 
-export async function findOneByNumber(req, res) {
-  const project_id = req.query.project_id;
-
+export async function findByCaseNumber(req, res) { 
   try {
-    const caseNumber = req.params.caseNumber;
-    const foundCase = await Cases.findOne({ where: { caseNumber, project_id } });
-    if (foundCase) {
-      res.json(foundCase);
+    const {caseNumber} = req.params
+    let where = { caseNumber }
+    if(req.query.project_id){
+      where.project_id = req.query.project_id;
+    }
+    if(req.query.isOpen){
+      where.isCaseOpen = true;
+    }
+
+    const foundCases = await Cases.findAll({ where });
+    if (foundCases) {
+      res.json(foundCases);
     } else {
       res.json({ message: 'Case not found', status: 404});
     }
@@ -158,7 +303,7 @@ export async function deleteMany(req, res) {
       if (!ids.length) {
         return res.status(400).json({ error: 'No ids provided' });
       }
-      const deleted = await Cases.destroy({ where: { id: ids } });
+      const deleted = await Cases.destroy({ where: { id: ids }, force: true  });
       if (deleted === 0) {
         return res.status(404).json({ error: 'No cases found for deletion' });
       }
@@ -168,7 +313,7 @@ export async function deleteMany(req, res) {
       if (!id) {
         return res.status(400).json({ error: 'ID is required for deletion' });
       }
-      const deleted = await Cases.destroy({ where: { id } });
+      const deleted = await Cases.destroy({ where: { id }, force: true  });
       if (deleted === 0) {
         return res.status(404).json({ error: 'Case not found' });
       }
@@ -203,7 +348,7 @@ export const bulkUpdate = async (req, res) => {
         const updatedCase = await Cases.findByPk(id);
         results.push(updatedCase);
       } else {
-        results.push({ error: 'Case not found oo', id });
+        results.push({ error: 'Case not found for', id });
       }
     }
     if(res){
@@ -216,3 +361,39 @@ export const bulkUpdate = async (req, res) => {
     res.status(500).send(error);
   }
 };
+
+export const uploadFileData = async (req, res) =>{
+  try {
+    // const file = req.file
+    const { clientId, createdBy } = req.body;
+
+    if(!clientId)return res.status(400).json({ message: "Client Id is not found" });
+    if(!req.file)return res.status(400).json({ message: "CSV file required" });
+
+    const client = await Clients.findByPk(clientId);
+    if(!client)return res.status(404).json({ message: "Client not found" });
+
+    const file = req.file    
+    const results = [];
+    fs.createReadStream(file.path).pipe(csv())
+    .on("data", (row) => results.push(row))
+    .on("end", async() => {
+       try {
+        fs.unlinkSync(file.path); //delete temp file
+        console.log("Total rows:", results.length);
+
+        const response = await processCaseData(results, createdBy, client);
+        console.log("response of posted cases", response);
+        
+        res.status(200).json({ message: "CSV processed", rows: results.length, data : response });
+      } catch (error) {
+        console.error("Error processing CSV", error)
+        res.status(500).json({ message: "Error processing CSV", error: err.message })
+      }
+    })
+
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Internal server error", error: error.message });
+  }
+}
