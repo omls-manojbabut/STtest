@@ -9,7 +9,7 @@ import { availableAssigneesOptions, formateDateToDDMMYYYY } from '../services/Co
 import { useMyWorkFlowCases, useWorkFlowAssignees } from '../customHooks/customHooks';
 import Skeleton from './Skeleton';
 
-const TrackTable = lazy(() => import('./TrackTable'));
+const AgGridTrackTable = lazy(() => import('./AgGridTrackTable'));
 const ExportModal = lazy(() => import('./ExportModal'))
 const DateEditor = lazy(() => import('./DateEditor'))
 
@@ -17,6 +17,8 @@ const MyWorkFlowCases = () => {
   const [selectedMyCases, setSelectedMyCases] = useState([]);
   const [exportModal, setExportModal] = useState(false);
   const [hideFilters, setHideFilters] = useState(true);
+  const [pageSize, setPageSize] = useState(25);
+  const [filterClearVersion, setFilterClearVersion] = useState(0);
 
   const { loggedUserName, allClients, currentClientId, isAdminOrManager, user, hasBookInFeature} = useGlobalData();
   const {des, qrs, mrs, reporters} = useWorkFlowAssignees();
@@ -37,6 +39,7 @@ const MyWorkFlowCases = () => {
 
   const clearFilters = async() => {
     isClearingFiltersRef.current = true;
+    setFilterClearVersion((version) => version + 1);
     Object.entries(filterRegistryRef.current).forEach(([key, value]) => {
       if(Array.isArray(value)){
         filterRegistryRef.current[key] = []
@@ -99,18 +102,28 @@ const MyWorkFlowCases = () => {
     if(isClearingFiltersRef.current){
       return;
     }
-    filters = { ...filters,
-      [assignedToField]: {
+    if (sizePerPage && sizePerPage !== pageSize) {
+      setPageSize(sizePerPage);
+    }
+    if (!filters || Object.keys(filters).length === 0) {
+      await fetchCases();
+      return;
+    }
+    const filtersToApply = { ...filters };
+    if (assignedToField && !filtersToApply[assignedToField]) {
+      filtersToApply[assignedToField] = {
         caseSensitive: false,
         comparator: "=",
         filterType: "SELECT",
         filterVal : loggedUserName
-      }}
+      };
+    }
     const status = CV.caseStatus
     try {
-      const res = await fetchFilteredCases(filters, page, sizePerPage, sortField, sortOrder, currentClientId, status);
+      const res = await fetchFilteredCases(filtersToApply, page, sizePerPage, sortField, sortOrder, currentClientId, status);
       updatedData = res.data;
-      setMyCases(filterByRole(updatedData));
+      const roleFilteredData = filterByRole(updatedData);
+      setMyCases(roleFilteredData);
     } catch (error) {
       console.error("Error applying table changes:", error);
     }
@@ -280,6 +293,7 @@ const MyWorkFlowCases = () => {
       // sort: true,
       width: 150,
       editable: false,
+      filter: false,
       filterOptions: des && des.length ? des : [],
       editor: {
         type: Type.SELECT,
@@ -331,6 +345,7 @@ const MyWorkFlowCases = () => {
       text: 'QR',
       width: 100,
       editable: false,
+      filter: false,
       filterOptions: qrs && qrs.length ? qrs : [],
       editor : {
         type: Type.SELECT,
@@ -383,6 +398,7 @@ const MyWorkFlowCases = () => {
       text: 'MR',
       width: 100,
       editable: false,
+      filter: false,
       filterOptions: mrs && mrs.length ? mrs : [],
       editor : {
         type: Type.SELECT,
@@ -435,6 +451,7 @@ const MyWorkFlowCases = () => {
       text: 'Reporting Assigned To',
       width: 150,
       editable: false,
+      filter: false,
       filterOptions: reporters && reporters.length ? reporters : [],
       editor: {
         type: Type.SELECT,
@@ -534,23 +551,28 @@ const MyWorkFlowCases = () => {
   ],[des, isAdminOrManager, loggedUserName, mrs, qrs, reporters, user, isEditable, hasBookInFeature]);
 
   return (
-    <div>
-      <div className='mt-2'>
-        <button className='btn btn-secondary mx-2' 
-          onClick={handleExportMyCases}>
+    <div className="page-shell">
+      <div className="page-toolbar case-toolbar">
+        <button
+          className="btn btn-primary"
+          onClick={handleExportMyCases}
+        >
           Export {selectedMyCases.length ? '(' + selectedMyCases.length + ')' : ''}
         </button>
         <button
-        className="btn btn-light"
-        onClick={() => {
-          setHideFilters(!hideFilters)
-          if(!hideFilters){
-            clearFilters();
-          }
-        }}
-      ><i className='fas fa-filter'></i>
-        {hideFilters ? "Apply Filters" : "Clear Filters"}
-      </button>
+          className="btn btn-light"
+          onClick={() => {
+            setHideFilters(!hideFilters)
+            if(!hideFilters){
+              clearFilters();
+            }
+          }}
+        >
+          <i className='fas fa-filter'></i>
+          {hideFilters ? "Apply Filters" : "Clear Filters"}
+        </button>
+        <div className="ms-auto" />
+      </div>
       <ExportModal show={exportModal} 
         title="Export My Cases" 
         label='Select completion date:'
@@ -559,9 +581,8 @@ const MyWorkFlowCases = () => {
         assignedToField={assignedToField}
         handleClose={() => setExportModal(false)}
         columns={columns} />
-      </div>
       <Suspense fallback={<Skeleton />} >
-        <TrackTable
+        <AgGridTrackTable
           data={myCases}
           cols={columns}
           setSelectedCaseIds={setSelectedMyCases}
@@ -572,6 +593,10 @@ const MyWorkFlowCases = () => {
           onTableChange={handleTableChange}
           registerFilter={registerFilter}
           filterRegistryRef={filterRegistryRef}
+          totalCount={myCases.length}
+          page={1}
+          sizePerPage={pageSize}
+          filterClearVersion={filterClearVersion}
         />
       </Suspense>
     </div>

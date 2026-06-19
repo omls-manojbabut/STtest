@@ -79,6 +79,13 @@ export const fetchFilteredCases = async (filters, page, sizePerPage, sortField, 
     return res.data
   } catch (error) {
     console.error('error', error);
+    return {
+      total: 0,
+      page: page || 1,
+      pageSize: sizePerPage || 100,
+      data: [],
+      error: true,
+    };
     // alert("Failed to fetch cases.")
   }
 };

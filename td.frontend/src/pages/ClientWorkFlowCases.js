@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { formateDateToDDMMYYYY } from '../services/Common';
 import PageTitle from '../components/PageTitle';
 import ImportModal from '../components/ImportModal';
@@ -9,6 +9,9 @@ import { createNewClientWorkFlowCase, deleteClientWorkFlowCases, fetchClientWork
 import { useGlobalData } from '../services/GlobalContext';
 import { exportToCSV, jsonDataFromFile } from '../Utility';
 import { mapClientCasesToApiFormate } from '../services/Helpers';
+import Skeleton from '../components/Skeleton';
+
+const AgGridTrackTable = lazy(() => import('../components/AgGridTrackTable'));
 
 const ClientWorkFlowCases = () => {
 
@@ -22,62 +25,29 @@ const ClientWorkFlowCases = () => {
   });
   const recordsPerPage = 25;
   const [currentPage, setCurrentPage] = useState(1);
+  const [sizePerPage, setSizePerPage] = useState(recordsPerPage);
   const [filters, setFilters] = useState({});
   const [hideFilters, setHideFilters] = useState(true);
+  const [filterClearVersion, setFilterClearVersion] = useState(0);
 
   const clearFilters = () => {
     setFilters({});
+    setCurrentPage(1);
+    setFilterClearVersion((version) => version + 1);
   };
-
-  const toggleAll = useCallback((checked) => {
-    if (checked) {
-      setSelectedClientCases(clientCases.map(c => c.id));
-    } else {
-      setSelectedClientCases([]);
-    }
-  }, [clientCases])
-
-  const handleRowCheck = useCallback((caseId) => {
-    setSelectedClientCases(prev => {
-      if (prev.includes(caseId)) {
-        return prev.filter(id => id !== caseId);
-      } else {
-        return [...prev, caseId];
-      }
-    })
-  }, [])
 
   const columns = useMemo(() => {
     return [
       {
-        dataField: 'id', text: '', width: 20,
-        headerFormatter: () => {
-          return (
-            <input
-              type="checkbox"
-              checked={clientCases.length > 0 && selectedClientCases.length === clientCases.length}
-              onChange={(e) => toggleAll(e.target.checked)}
-
-            />
-          );
-        },
-        formatter: (caseId) => {
-          return (
-            <input
-              type="checkbox"
-              checked={selectedClientCases.includes(caseId)}
-              onChange={() => handleRowCheck(caseId)}
-            />
-          );
-        }
+        dataField: 'id', text: 'ID', width: 80, hidden: true, editable: false,
       },
-      { dataField: 'caseNumber', text: 'Case Number', width: 200, type: "text" },
-      { dataField: 'casePullDate', text: 'Crescent Case Pull Date', width: 200, formatter: formateDateToDDMMYYYY, type: "date" },
-      { dataField: 'ird_frd', text: 'IRD/FRD', width: 200, formatter: formateDateToDDMMYYYY, type: "date" },
-      { dataField: 'initial_followUp', text: 'Initial/Follow up (Follow up no)', width: 200, type: "text" },
-      { dataField: 'caseType', text: 'Case Type', width: 200, type: "text" },
+      { dataField: 'caseNumber', text: 'Case Number', width: 200, type: "text", editable: false },
+      { dataField: 'casePullDate', text: 'Crescent Case Pull Date', width: 200, formatter: formateDateToDDMMYYYY, type: "date", editable: false },
+      { dataField: 'ird_frd', text: 'IRD/FRD', width: 200, formatter: formateDateToDDMMYYYY, type: "date", editable: false },
+      { dataField: 'initial_followUp', text: 'Initial/Follow up (Follow up no)', width: 200, type: "text", editable: false },
+      { dataField: 'caseType', text: 'Case Type', width: 200, type: "text", editable: false },
     ]
-  }, [selectedClientCases, toggleAll, clientCases.length, handleRowCheck]);
+  }, []);
 
   const handleModal = (type) => {
     setModals(prev => ({ ...prev, [type]: !prev[type] }))
@@ -145,35 +115,36 @@ const ClientWorkFlowCases = () => {
     }
   }, [currentClientId])
 
-  // Handle filter change
-  const handleFilterChange = (field, value) => {
-    setFilters((prev) => ({
-      ...prev,
-      [field]: value.toLowerCase(),
-    }));
-    setCurrentPage(1); // reset to first page
-  };
-
   // Apply filtering
   const filteredData = useMemo(() => {
     return clientCases.filter((row) =>
       columns.every((col) => {
-        if (!filters[col.dataField]) return true;
+        const filter = filters[col.dataField];
+        const filterValue = `${filter?.filterVal ?? ''}`.toLowerCase();
+        if (!filterValue) return true;
         return String(row[col.dataField] || "")
           .toLowerCase()
-          .includes(filters[col.dataField]);
+          .includes(filterValue);
       })
     );
   }, [clientCases, filters, columns]);
 
   // Pagination logic
-  const indexOfLast = currentPage * recordsPerPage;
-  const indexOfFirst = indexOfLast - recordsPerPage;
+  const indexOfLast = currentPage * sizePerPage;
+  const indexOfFirst = indexOfLast - sizePerPage;
   const currentRecords = filteredData.slice(indexOfFirst, indexOfLast);
 
-  const totalPages = Math.ceil(filteredData.length / recordsPerPage);
+  const handleTableChange = (type, tableState = {}) => {
+    const {
+      filters: nextFilters = {},
+      page: nextPage = 1,
+      sizePerPage: nextSizePerPage = sizePerPage,
+    } = tableState || {};
 
-  const paginate = (pageNumber) => setCurrentPage(pageNumber);
+    setFilters(nextFilters);
+    setCurrentPage(nextPage);
+    setSizePerPage(nextSizePerPage);
+  };
 
   const handleExport = async (dateRange) => {
     let dataToDownload = [];
@@ -201,99 +172,21 @@ const ClientWorkFlowCases = () => {
         setHideFilters={setHideFilters}
         clearFilters={clearFilters}
       />
-      <div className="table-responsive">
-        <table className="table table-striped table-bordered table-hover align-middle text-center">
-          <thead className="table-light">
-            <tr>
-              {columns.map(col => (
-                <th key={col.dataField} style={{ width: col.width + 'px' }}>
-                  {col.headerFormatter ? col.headerFormatter() : col.text}
-                  {col.dataField !== 'id' && (
-                    <input
-                      hidden={hideFilters}
-                      type={col.type}
-                      className="form-control form-control-sm"
-                      placeholder="Filter"
-                      value={filters[col.dataField] || ""}
-                      onChange={(e) =>
-                        handleFilterChange(col.dataField, e.target.value)
-                      }
-                    />
-                  )}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="table-group">
-            {currentRecords.length ? currentRecords.map((row, index) => (
-              <tr key={row.id}>
-                {columns.map(col => (
-                  <td key={col.dataField} style={{ width: col.width + 'px', textAlign: 'center' }}>
-                    {col.formatter
-                      ? col.formatter(row[col.dataField]) : row[col.dataField]}
-                  </td>
-                ))}
-              </tr>
-            )) : (
-              <tr className='text-align-left'>
-                <td colSpan={columns.length} className='text-align-left'>
-                  No data available
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Showing entries info */}
-      <div className="d-flex justify-content-center align-items-center mt-2 gap-5">
-        <div>
-          Showing {filteredData.length === 0 ? 0 : indexOfFirst + 1} to {" "}
-          {Math.min(indexOfLast, filteredData.length)}{" "}
-          of {filteredData.length} entries
-        </div>
-
-        {/* Pagination */}
-        <nav>
-          <ul className="pagination mb-0">
-            <li className={`page-item ${currentPage === 1 ? "disabled" : ""}`}>
-              <button
-                className="page-link"
-                onClick={() => paginate(currentPage - 1)}
-              >
-                Previous
-              </button>
-            </li>
-
-            {[...Array(totalPages)].map((_, i) => (
-              <li
-                key={i}
-                className={`page-item ${currentPage === i + 1 ? "active" : ""
-                  }`}
-              >
-                <button
-                  className="page-link"
-                  onClick={() => paginate(i + 1)}
-                >
-                  {i + 1}
-                </button>
-              </li>
-            ))}
-
-            <li
-              className={`page-item ${currentPage === totalPages ? "disabled" : ""
-                }`}
-            >
-              <button
-                className="page-link"
-                onClick={() => paginate(currentPage + 1)}
-              >
-                Next
-              </button>
-            </li>
-          </ul>
-        </nav>
-      </div>
+      <Suspense fallback={<Skeleton />}>
+        <AgGridTrackTable
+          data={currentRecords}
+          cols={columns}
+          selectedCaseIds={selectedClientCases}
+          setSelectedCaseIds={setSelectedClientCases}
+          setData={setClientCases}
+          hideFilters={hideFilters}
+          onTableChange={handleTableChange}
+          totalCount={filteredData.length}
+          page={currentPage}
+          sizePerPage={sizePerPage}
+          filterClearVersion={filterClearVersion}
+        />
+      </Suspense>
 
       <ImportModal
         show={modals.import}

@@ -1,17 +1,19 @@
-import React, { useMemo } from 'react';
-import BootstrapTable from 'react-bootstrap-table-next';
-import 'bootstrap/dist/css/bootstrap.min.css';
-import 'react-bootstrap-table-next/dist/react-bootstrap-table2.min.css';
+import React, { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 import { Type } from 'react-bootstrap-table2-editor';
-import cellEditFactory from 'react-bootstrap-table2-editor';
-import paginationFactory from 'react-bootstrap-table2-paginator';
 import { updateEmployee } from '../services/API';
 import { useGlobalData } from '../services/GlobalContext';
 import { CV } from '../commonVariables/Variables';
+import Skeleton from './Skeleton';
+
+const AgGridTrackTable = lazy(() => import('./AgGridTrackTable'));
 
 const EmployeeTable = (props) => {
   const { data, clients, refreshData, selectedEmployeeIds, setSelectedEmployeeIds } = props;
   const {isAdminOrManager, hasBookInFeature, hasTriageFeature } = useGlobalData();
+  const [filters, setFilters] = useState({});
+  const [page, setPage] = useState(1);
+  const [sizePerPage, setSizePerPage] = useState(25);
+  const [filterClearVersion] = useState(0);
 
 
   const columns = useMemo(() => {
@@ -130,122 +132,74 @@ const EmployeeTable = (props) => {
     }] : [])   
   ]}, [clients, hasBookInFeature, hasTriageFeature, isAdminOrManager]);
 
-   const selectRowConfig = useMemo(() => ({
-    mode: 'checkbox',
-    classes: 'selected-row',
-    style: { backgroundColor: '#c8e6c9' },
-    selected: selectedEmployeeIds || [],
-    onSelect: (row, isSelect, rowIndex, e) => {
-      if (isSelect) {
-        setSelectedEmployeeIds((prevSelected) => {
-          if (!prevSelected.includes(row.id)) {
-            return [...prevSelected, row.id];
-          }
-          return prevSelected;
-        });
-      } else {
-        setSelectedEmployeeIds((prevSelected) => {
-          return prevSelected.filter((item) => item !== row.id);
-        });
-      }
-    },
-    onSelectAll: (isSelect, rows, e) => {
-      if (isSelect) {
-        const allIds = rows.map(row => row.id);
-        setSelectedEmployeeIds(allIds);
-      } else {
-        setSelectedEmployeeIds([]);
-      }
+  const filteredData = useMemo(() => (
+    data.filter((row) => columns.every((col) => {
+      const filter = filters[col.dataField];
+      const filterValue = `${filter?.filterVal ?? ''}`.toLowerCase();
+      if (!filterValue) return true;
+
+      const formattedValue = typeof col.formatter === 'function'
+        ? col.formatter(row[col.dataField], row)
+        : row[col.dataField];
+
+      return `${formattedValue ?? ''}`.toLowerCase().includes(filterValue);
+    }))
+  ), [columns, data, filters]);
+
+  const currentRows = useMemo(() => {
+    const start = (page - 1) * sizePerPage;
+    return filteredData.slice(start, start + sizePerPage);
+  }, [filteredData, page, sizePerPage]);
+
+  const handleTableChange = useCallback((type, tableState = {}) => {
+    const {
+      filters: nextFilters = {},
+      page: nextPage = 1,
+      sizePerPage: nextSizePerPage = sizePerPage,
+    } = tableState || {};
+
+    setFilters(nextFilters);
+    setPage(nextPage);
+    setSizePerPage(nextSizePerPage);
+  }, [sizePerPage]);
+
+  const handleSaveCellChange = useCallback(async ({ oldValue: oldValueIn, newValue: newValueIn, data: row, colDef, node }) => {
+    const column = colDef?.context?.sourceColumn;
+    if (!column || !row) return;
+
+    const isPrimitive = (value) => typeof value === 'boolean' || typeof value === 'number';
+    const oldValue = isPrimitive(oldValueIn) ? oldValueIn : oldValueIn?.trim?.() || null;
+    let newValue = isPrimitive(newValueIn) ? newValueIn : newValueIn?.trim?.() || null;
+
+    if (newValue === 'true' || newValue === 'false') {
+      newValue = newValue === 'true';
     }
-  }),[selectedEmployeeIds, setSelectedEmployeeIds]);
+
+    if (oldValue === newValue) return;
+
+    const updatedEmployee = { ...row, [column.dataField]: newValue };
+    node?.setData?.(updatedEmployee);
+    await updateEmployee(updatedEmployee);
+    await refreshData();
+  }, [refreshData]);
 
   return (
-    <div className="mt-4 text-center table-responsive">
-      <BootstrapTable
-        keyField="id"
-        data={data}
-        columns={columns.map(col => {
-          const isEditableColumn = !col.hidden && col.editable !== false;
-          const isSelectColumn = isEditableColumn && col.editor?.type === Type.SELECT;
-          const existingClasses = col.classes;
-          const existingEvents = col.events || {};
-          return {
-            ...col,
-            classes: (cell, row, rowIndex, colIndex) => {
-              const resolvedClasses = typeof existingClasses === 'function'
-                ? existingClasses(cell, row, rowIndex, colIndex)
-                : existingClasses || '';
-              return `${resolvedClasses} ${isEditableColumn ? 'editable-cell' : ''} ${isSelectColumn ? 'editable-select-cell' : ''}`.trim();
-            },
-            headerAlign: col.dataField === 'id' ? 'center' : 'left',
-            align: col.dataField === 'id' ? 'center' : 'left',
-            events: isSelectColumn
-              ? {
-                  ...existingEvents,
-                  onClick: (...eventArgs) => {
-                    if (typeof existingEvents.onClick === 'function') {
-                      existingEvents.onClick(...eventArgs);
-                    }
-                    
-                  },
-                }
-              : existingEvents,
-          };
-        })}
-        bootstrap4
-        striped
-        hover
-        condensed
-        selectRow={selectRowConfig}
-        pagination={
-          data?.length ? paginationFactory({
-            hidePageListOnlyOnePage: true,
-            hideSizePerPage: false,
-            paginationTotalRenderer: (from, to, size) => (`Showing ${from} to ${to} of ${size} entries`),
-            firstPageText: 'First',
-            prePageText: 'Previous',
-            nextPageText: 'Next',
-            lastPageText: 'Last',
-            alwaysShowAllBtns: true,
-            withFirstAndLast: true,
-            showTotal: true,
-            sizePerPage: 10,
-          }) : undefined
-        }
-        cellEdit={cellEditFactory({
-          mode: 'click',
-          blurToSave: true,
-          beforeSaveCell: async(
-            oldValueIn,
-            newValueIn,
-            row,
-            column,
-            done
-          ) => {
-            const isPrimitive = v => typeof v === 'boolean' || typeof v === 'number';
-            const oldValue = isPrimitive(oldValueIn) ? oldValueIn : oldValueIn?.trim() || null;
-            const newValue = isPrimitive(newValueIn) ? newValueIn : newValueIn?.trim() || null;
-            if (oldValue === newValue) {
-              done(false); // No change, allow saving
-              return;
-            }
-            
-            let updatedEmp = {...row};
-            updatedEmp[column.dataField] = newValue;
-            
-            if(newValue === 'true' || newValue === 'false'){
-              updatedEmp[column.dataField] = newValue === 'true' ? true : false;
-            }
-            if (newValue !== oldValue) {
-             await updateEmployee(updatedEmp)
-             await refreshData()
-            }
-            done(true);
-            return;
-          },
-        })}
+    <Suspense fallback={<Skeleton />}>
+      <AgGridTrackTable
+        data={currentRows}
+        cols={columns}
+        selectedCaseIds={selectedEmployeeIds}
+        setSelectedCaseIds={setSelectedEmployeeIds}
+        setData={() => {}}
+        hideFilters={false}
+        onTableChange={handleTableChange}
+        totalCount={filteredData.length}
+        page={page}
+        sizePerPage={sizePerPage}
+        filterClearVersion={filterClearVersion}
+        onSaveCellChange={handleSaveCellChange}
       />
-    </div>
+    </Suspense>
   );
 };
 

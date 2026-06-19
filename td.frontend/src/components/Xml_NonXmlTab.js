@@ -14,7 +14,7 @@ const AssignmentEditModal = lazy(() => import('./AssignmentEditModal'));
 const ImportModal = lazy(() => import('./ImportModal'))
 const AddCaseModal = lazy(() => import('./AddCaseModal'))
 const PageTitle = lazy(() => import('./PageTitle'))
-const TrackTable = lazy(() => import('./TrackTable'));
+const AgGridTrackTable = lazy(() => import('./AgGridTrackTable'));
 
 
 const XmlNonXmlTab = ({ labels, tab, showUserCasesOnly, hasIntake_Review_Feature }) => {
@@ -33,6 +33,7 @@ const XmlNonXmlTab = ({ labels, tab, showUserCasesOnly, hasIntake_Review_Feature
   const [sizePerPage, setSizePerPage] = useState(100);
   const [totalSize, setTotalSize] = useState(0);
   const [filterSelected, setFilterSelected] = useState({})
+  const [filterClearVersion, setFilterClearVersion] = useState(0);
   const {triages} = useWorkFlowAssignees()
 
   const {isAdminOrManager} = useGlobalData();
@@ -53,6 +54,7 @@ const XmlNonXmlTab = ({ labels, tab, showUserCasesOnly, hasIntake_Review_Feature
 
   const clearFilters = async() => {
     isClearingFiltersRef.current = true;
+    setFilterClearVersion((version) => version + 1);
     Object.entries(filterRegistryRef.current).forEach(([key, value]) => {
       if(Array.isArray(value)){
         filterRegistryRef.current[key] = []
@@ -305,7 +307,7 @@ const XmlNonXmlTab = ({ labels, tab, showUserCasesOnly, hasIntake_Review_Feature
         clearFilters={clearFilters}
         />
         { loading ? <Skeleton /> :
-          <TrackTable cols={columns}
+          <AgGridTrackTable cols={columns}
           data={xml_nonXmlData} 
           setSelectedCaseIds={setSelectedXmlCases}
           selectedCaseIds={selectedXmlCases} 
@@ -317,6 +319,7 @@ const XmlNonXmlTab = ({ labels, tab, showUserCasesOnly, hasIntake_Review_Feature
           totalCount={totalSize}
           registerFilter={registerFilter}
           clearFilters={clearFilters}
+          filterClearVersion={filterClearVersion}
           filterRegistryRef={filterRegistryRef}
           /> 
         }

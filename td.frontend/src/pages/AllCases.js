@@ -10,7 +10,7 @@ import { useTableColumns } from '../customHooks/useTableColumns';
 import { updateAssignmentFields } from '../services/Helpers';
 import { CV } from '../commonVariables/Variables';
 
-const TrackTable = lazy(() => import('../components/TrackTable'));
+const AgGridTrackTable = lazy(() => import('../components/AgGridTrackTable'));
 const ImportModal = lazy(() => import('../components/ImportModal'))
 const ExportDropdown = lazy(() => import('./ExportDropdown'))
 
@@ -25,6 +25,7 @@ const AllCases = () => {
   const [sizePerPage, setSizePerPage] = useState(100);
   const [assignModalShow, setAssignModalShow] = useState(false);
   const [hideFilters, setHideFilters] = useState(true)
+  const [filterClearVersion, setFilterClearVersion] = useState(0)
   const didFetchRef = React.useRef(false);
   const [filterSelected, setFilterSelected] = useState({})
   const filterRegistryRef = React.useRef([]);
@@ -73,6 +74,7 @@ const AllCases = () => {
     setTimeout(() => {
       isClearingFiltersRef.current = false;
     }, 500);
+    setFilterClearVersion((version) => version + 1);
   }
 
   const handleImportFile = async (file) => {
@@ -161,18 +163,30 @@ const AllCases = () => {
     }
   };
 
-  const handleTableChange = async (type, {filters, sortField,sortOrder, page, sizePerPage }) => {
+  const handleTableChange = async (type, tableState = {}) => {
+    const {
+      filters = {},
+      sortField,
+      sortOrder,
+      page: nextPage = page,
+      sizePerPage: nextSizePerPage = sizePerPage,
+    } = tableState || {};
+
     setFilterSelected(filters)
     if (isClearingFiltersRef.current) {
       return;
     }
     try {
       const status = CV.caseStatus;
-      const res = await fetchFilteredCases(filters, page, sizePerPage, sortField, sortOrder, currentClientId, status, false);
-      setPage(res.page);
-      setSizePerPage(res.pageSize);
-      setTotalSize(res.total);
-      setMasterData(res.data);
+      const res = await fetchFilteredCases(filters, nextPage, nextSizePerPage, sortField, sortOrder, currentClientId, status, false);
+      if (!res) {
+        console.error('Filtered cases request did not return data.');
+        return;
+      }
+      setPage(res.page ?? nextPage ?? 1);
+      setSizePerPage(res.pageSize ?? nextSizePerPage ?? sizePerPage);
+      setTotalSize(res.total ?? 0);
+      setMasterData(Array.isArray(res.data) ? res.data : []);
     } catch (error) {
       console.error("Error applying table changes:", error);
     }   
@@ -291,7 +305,7 @@ const AllCases = () => {
       </div>
       {loading ? <Skeleton /> :
       <Suspense fallback={<Skeleton />}>
-        <TrackTable data={masterData} cols={columns} 
+        <AgGridTrackTable data={masterData} cols={columns} 
           setSelectedCaseIds={setSelectedCases} 
           selectedCaseIds={selectedCases} 
           clients={allClients} 
@@ -304,6 +318,7 @@ const AllCases = () => {
           sizePerPage={sizePerPage}
           registerFilter={registerFilter}
           clearFilters={clearFilters}
+          filterClearVersion={filterClearVersion}
           filterRegistryRef={filterRegistryRef}
         />
       </Suspense> }

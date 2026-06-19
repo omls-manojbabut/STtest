@@ -7,6 +7,8 @@ import { MsalProvider } from '@azure/msal-react';
 import { msalConfig } from './authConfig';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import 'react-bootstrap-table-next/dist/react-bootstrap-table2.min.css';
+import 'ag-grid-community/styles/ag-grid.css';
+import 'ag-grid-community/styles/ag-theme-quartz.css';
 import { GlobalProvider } from './services/GlobalContext';
 import Skeleton from './components/Skeleton';
 

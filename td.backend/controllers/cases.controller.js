@@ -37,7 +37,11 @@ export async function create(req, res) {
       }
       // Apply filters
       const filters = filtersToApply ? filtersToApply : {};
+      const allowedFields = new Set(Object.keys(Cases.rawAttributes || {}));
       Object.keys(filters).forEach((field) => {
+        if (field !== 'casesOpen' && !allowedFields.has(field)) {
+          return;
+        }
         const { value, comparator, type } = filters[field];        
         if (value === undefined || value === null || String(value).trim() === '' || value === 'none') {          
            whereClause[field] = {
@@ -127,7 +131,7 @@ export async function create(req, res) {
       console.log("filtered/sorted rows fetched", count);
       res.status(201).json({
         total: count,
-        page,
+        page: page || 1,
         pageSize: limit,
         data: rows,
       });
@@ -284,8 +288,8 @@ export async function update(req, res) {
   try {
     const id = req.params.id;
     const [updated] = await Cases.update(req.body, { where: { id } });
-    if (updated) {
-      const updatedCase = await Cases.findByPk(id);
+    const updatedCase = await Cases.findByPk(id);
+    if (updatedCase) {
       res.json(updatedCase);
     } else {
       res.status(404).json({ error: 'Case not found' });
@@ -343,9 +347,9 @@ export const bulkUpdate = async (req, res) => {
       }
 
       const [updated] = await Cases.update(updateFields, { where: { id } });
+      const updatedCase = await Cases.findByPk(id);
 
-      if (updated) {
-        const updatedCase = await Cases.findByPk(id);
+      if (updatedCase) {
         results.push(updatedCase);
       } else {
         results.push({ error: 'Case not found for', id });

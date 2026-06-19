@@ -9,7 +9,7 @@ import { updateAssignmentFields } from '../services/Helpers';
 import { useTriageColumns } from '../customHooks/useTriageColumns';
 import { updateToNext } from '../services/Utills';
 
-const TrackTable = lazy(() => import('../components/TrackTable'))
+const AgGridTrackTable = lazy(() => import('../components/AgGridTrackTable'))
 const AssignmentEditModal = lazy(() => import('../components/AssignmentEditModal'))
 const CaseModal = lazy(() => import('../components/CaseModal'))
 const ExportModal = lazy(() => import('../components/ExportModal'))
@@ -29,6 +29,7 @@ const TriageCases = ({triageTab = false}) => {
   const [formData, setFormData] = useState({project_id: currentClientId, caseStatus:  hasBookInFeature & hasTriageFeature ? 'Review' : 'Triage'})
   const [annexureModal, setAnnexureModal] = useState(false)
   const [hideFilters, setHideFilters] = useState(true)
+  const [filterClearVersion, setFilterClearVersion] = useState(0);
 
   const hasIntake_Triage = useMemo(() => hasBookInFeature && hasTriageFeature, [hasBookInFeature, hasTriageFeature])
 
@@ -49,6 +50,7 @@ const TriageCases = ({triageTab = false}) => {
 
   const clearFilters = async() => {
     isClearingFiltersRef.current = true;
+    setFilterClearVersion((version) => version + 1);
     Object.entries(filterRegistryRef.current).forEach(([key, value]) => {
       if(Array.isArray(value)){
         filterRegistryRef.current[key] = []
@@ -256,7 +258,7 @@ const TriageCases = ({triageTab = false}) => {
       {loading && <Skeleton />}
       {!loading ? (
         <Suspense fallback={<Skeleton />}>
-        <TrackTable
+        <AgGridTrackTable
           data={triageCases}
           cols={columns}
           setSelectedCaseIds={setSelectedTriageCaseIds}
@@ -270,6 +272,7 @@ const TriageCases = ({triageTab = false}) => {
           sizePerPage={sizePerPage}
           totalCount={totalSize}
           clearFilters={clearFilters}
+          filterClearVersion={filterClearVersion}
           registerFilter={registerFilter}
           filterRegistryRef={filterRegistryRef}
         />
