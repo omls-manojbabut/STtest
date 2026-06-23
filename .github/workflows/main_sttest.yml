@@ -40,7 +40,7 @@ jobs:
         with:
           app-name: 'STtest'
           slot-name: 'staging'
-          publish-profile: ${{ secrets.AZUREAPPSERVICE_PUBLISHPROFILE_F41D6033F8FB457F8B43CE1CEE84CB1B }}
+          publish-profile: ${{ secrets.AZUREAPPSERVICE_PUBLISHPROFILE_57B56677BF9C4FA2A08814F77CB3F3B8 }}
           package: ./td.frontend/build
 
 # Backend Build and Deploy
@@ -84,4 +84,4 @@ jobs:
           app-name: 'STtest-Backend'
           slot-name: 'Production'
           package: ./td.backend
-          publish-profile: ${{ secrets.AZUREAPPSERVICE_PUBLISHPROFILE_57B56677BF9C4FA2A08814F77CB3F3B8 }}
+          publish-profile: ${{ secrets.AZUREAPPSERVICE_PUBLISHPROFILE_F41D6033F8FB457F8B43CE1CEE84CB1B }}
