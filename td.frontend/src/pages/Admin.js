@@ -15,7 +15,6 @@ const Admin = () => {
     setSelectedClient(client);
     setShowModal(true);
   };
-  
   const {users} = useGlobalData()
   const fecthAllClients = React.useCallback(async () => {
     const allClients = await getClients();
