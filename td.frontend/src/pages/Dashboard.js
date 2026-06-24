@@ -18,7 +18,6 @@ const Dashboard = () => {
   const getLevelEmployees = (clientEmployees, level) =>{
     return clientEmployees.filter((emp) => emp.level === level)
   }  
-
   const fetchAllCasesCallback = React.useCallback(async (page, size) => {
     // setLoading(true);
     try {
