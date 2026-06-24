@@ -16,7 +16,6 @@ const Admin = () => {
     setShowModal(true);
   };
   const {users} = useGlobalData()
-
   const fecthAllClients = React.useCallback(async () => {
     const allClients = await getClients();
     if(allClients){
