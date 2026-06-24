@@ -4,10 +4,15 @@ import clientsModel from './clients.model.js';
 import employeeModel from './employee.model.js';
 import casesModel from './cases.model.js';
 
-const sequelize = new Sequelize(DB, USER, PASSWORD,  {
+const sequelize = new Sequelize(DB, USER, PASSWORD, {
   host: HOST,
   dialect: _dialect,
-  pool: _pool
+  pool: _pool,
+  dialectOptions: {
+    ssl: {
+      rejectUnauthorized: true
+    }
+  }
 });
 
 const dB = {};
