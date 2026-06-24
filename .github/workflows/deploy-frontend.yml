@@ -1,0 +1,84 @@
+name: Build and deploy frontend to Azure Web App
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "td.frontend/**"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-frontend-production
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+          cache: npm
+          cache-dependency-path: td.frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: td.frontend
+        run: npm ci --legacy-peer-deps
+
+      - name: Build frontend
+        working-directory: td.frontend
+        env:
+          REACT_APP_AZURE_CLIENT_ID: ${{ secrets.REACT_APP_AZURE_CLIENT_ID }}
+          REACT_APP_AZURE_TENANT_ID: ${{ secrets.REACT_APP_AZURE_TENANT_ID }}
+          REACT_APP_SERVER_API: ${{ secrets.REACT_APP_SERVER_API }}
+          REACT_APP_WEB_APP_URL: ${{ secrets.REACT_APP_WEB_APP_URL }}
+        run: npm run build
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      contents: read
+    environment:
+      name: Production
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+          cache: npm
+          cache-dependency-path: td.frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: td.frontend
+        run: npm ci --legacy-peer-deps
+
+      - name: Build production frontend
+        working-directory: td.frontend
+        env:
+          REACT_APP_AZURE_CLIENT_ID: ${{ secrets.REACT_APP_AZURE_CLIENT_ID }}
+          REACT_APP_AZURE_TENANT_ID: ${{ secrets.REACT_APP_AZURE_TENANT_ID }}
+          REACT_APP_SERVER_API: ${{ secrets.REACT_APP_SERVER_API }}
+          REACT_APP_WEB_APP_URL: ${{ secrets.REACT_APP_WEB_APP_URL }}
+        run: npm run build
+
+      - name: Deploy frontend to Azure Web App
+        id: deploy-to-webapp
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: STtest-Frontend-Webapp
+          slot-name: Production
+          publish-profile: ${{ secrets.AZUREAPPSERVICE_PUBLISHPROFILE_A2F93C44854B45E29CE6EE0501CB2E05 }}
+          package: td.frontend/build
