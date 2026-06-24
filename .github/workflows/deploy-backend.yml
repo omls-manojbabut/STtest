@@ -1,8 +1,9 @@
-name: Deploy backend to Azure VM
+name: Build and deploy backend to Azure Web App
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
     paths:
       - "td.backend/**"
   workflow_dispatch:
@@ -11,100 +12,57 @@ concurrency:
   group: deploy-backend-production
   cancel-in-progress: false
 
-env:
-  AZURE_RESOURCE_GROUP: STtest
-  AZURE_BACKEND_APP_NAME: STtest-Backend-Server
-
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment: production
+    permissions:
+      contents: read
 
     steps:
-      - name: Login to Azure
-        uses: azure/login@v2
-        with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
+      - name: Checkout code
+        uses: actions/checkout@v4
 
-      - name: Fetch backend env from Azure App Service
-        shell: bash
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+          cache: npm
+          cache-dependency-path: td.backend/package-lock.json
+
+      - name: Install backend dependencies
+        working-directory: td.backend
+        run: npm ci
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      contents: read
+    environment:
+      name: Production
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+          cache: npm
+          cache-dependency-path: td.backend/package-lock.json
+
+      - name: Install production dependencies
+        working-directory: td.backend
         run: |
-          set -eu
+          npm ci --omit=dev
+          npm pkg set scripts.start="node index.js"
 
-          echo "Fetching backend app settings from Azure..."
-
-          az webapp config appsettings list \
-            --resource-group "$AZURE_RESOURCE_GROUP" \
-            --name "$AZURE_BACKEND_APP_NAME" \
-            -o json > backend-settings.json
-
-          jq -r '
-            .[]
-            | select(
-                .name == "PORT"
-                or .name == "APPLICATIONINSIGHTS_CONNECTION_STRING"
-                or (.name | startswith("NODE_APP_"))
-              )
-            | "\(.name)=\(.value | @json)"
-          ' backend-settings.json > .env
-
-          if [ ! -s .env ]; then
-            echo "No backend app settings were returned from Azure." >&2
-            exit 1
-          fi
-
-          echo "Backend .env created."
-
-      - name: Copy backend env to VM
-        uses: appleboy/scp-action@v0.1.7
+      - name: Deploy backend to Azure Web App
+        id: deploy-to-webapp
+        uses: azure/webapps-deploy@v3
         with:
-          host: ${{ secrets.BACKEND_VM_HOST }}
-          username: ${{ secrets.BACKEND_VM_USER }}
-          key: ${{ secrets.BACKEND_VM_SSH_KEY }}
-          source: ".env"
-          target: "/home/${{ secrets.BACKEND_VM_USER }}/STtest/td.backend"
-
-      - name: Deploy backend over SSH
-        uses: appleboy/ssh-action@v1.2.2
-        with:
-          host: ${{ secrets.BACKEND_VM_HOST }}
-          username: ${{ secrets.BACKEND_VM_USER }}
-          key: ${{ secrets.BACKEND_VM_SSH_KEY }}
-          command_timeout: 20m
-          script: |
-            set -eu
-
-            echo "Starting backend deployment..."
-
-            REPO_DIR="$HOME/STtest"
-
-            if [ ! -d "$REPO_DIR" ]; then
-              echo "Repo directory not found: $REPO_DIR"
-              exit 1
-            fi
-
-            cd "$REPO_DIR"
-
-            git fetch origin main
-            git checkout main
-            git pull --ff-only origin main
-
-            cd td.backend
-
-            if [ ! -f ".env" ]; then
-              echo ".env not found"
-              exit 1
-            fi
-
-            npm ci --omit=dev
-            npm run build --if-present
-
-            if pm2 describe safetrack-backend >/dev/null 2>&1; then
-              pm2 restart safetrack-backend --update-env
-            else
-              pm2 start npm --name safetrack-backend -- run start:prod
-            fi
-
-            pm2 save
-
-            echo "Backend deployment completed successfully."
+          app-name: STtest-Backend-Server
+          slot-name: Production
+          publish-profile: ${{ secrets.AZUREAPPSERVICE_PUBLISHPROFILE_A8B402CE892D42EF8F9C613182E182FA }}
+          package: td.backend
