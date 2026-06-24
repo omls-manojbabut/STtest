@@ -80,5 +80,4 @@ jobs:
         with:
           app-name: STtest-Frontend-Webapp
           slot-name: staging
-          publish-profile: ${{ secrets.AZUREAPPSERVICE_PUBLISHPROFILE_A2F93C44854B45E29CE6EE0501CB2E05 }}
           package: td.frontend/build
