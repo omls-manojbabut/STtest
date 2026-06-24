@@ -4,7 +4,6 @@ import { useGlobalData } from '../services/GlobalContext';
 import { addClient, deleteClients, getClients, updateClient } from '../services/API';
 import AddClientModal from '../components/AddClientModal';
 import { getInitials } from '../Utility';
-
 const Admin = () => {
   const [selectedClient, setSelectedClient] = useState(null);
   const [showModal, setShowModal] = useState(false);
