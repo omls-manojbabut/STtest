@@ -5,7 +5,6 @@ on:
     branches: [main]
     paths:
       - "td.backend/**"
-      - ".github/workflows/deploy-backend.yml"
   workflow_dispatch:
 
 concurrency:
@@ -46,8 +45,13 @@ jobs:
                 or .name == "APPLICATIONINSIGHTS_CONNECTION_STRING"
                 or (.name | startswith("NODE_APP_"))
               )
-            | "\(.name)=\(.value)"
+            | "\(.name)=\(.value | @json)"
           ' backend-settings.json > .env
+
+          if [ ! -s .env ]; then
+            echo "No backend app settings were returned from Azure." >&2
+            exit 1
+          fi
 
           echo "Backend .env created."
 
@@ -91,10 +95,6 @@ jobs:
               echo ".env not found"
               exit 1
             fi
-
-            set -a
-            . ./.env
-            set +a
 
             npm ci --omit=dev
             npm run build --if-present

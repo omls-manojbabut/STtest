@@ -5,7 +5,6 @@ on:
     branches: [main]
     paths:
       - "td.frontend/**"
-      - ".github/workflows/deploy-frontend.yml"
   workflow_dispatch:
 
 concurrency:
@@ -14,7 +13,7 @@ concurrency:
 
 env:
   AZURE_RESOURCE_GROUP: STtest
-  AZURE_FRONTEND_APP_NAME: PUT_YOUR_FRONTEND_APP_SERVICE_NAME_HERE
+  AZURE_FRONTEND_APP_NAME: STtest-Frontend-Webapp
 
 jobs:
   deploy:
@@ -45,14 +44,30 @@ jobs:
 
           REACT_APP_SERVER_API="$(get_setting REACT_APP_SERVER_API)"
           REACT_APP_WEB_APP_URL="$(get_setting REACT_APP_WEB_APP_URL)"
-          NODE_APP_AZURE_CLIENT_ID="$(get_setting NODE_APP_AZURE_CLIENT_ID)"
-          NODE_APP_AZURE_TENANT_ID="$(get_setting NODE_APP_AZURE_TENANT_ID)"
+          REACT_APP_AZURE_CLIENT_ID="$(get_setting REACT_APP_AZURE_CLIENT_ID)"
+          REACT_APP_AZURE_TENANT_ID="$(get_setting REACT_APP_AZURE_TENANT_ID)"
+
+          # Accept the older backend-style names during migration.
+          REACT_APP_AZURE_CLIENT_ID="${REACT_APP_AZURE_CLIENT_ID:-$(get_setting NODE_APP_AZURE_CLIENT_ID)}"
+          REACT_APP_AZURE_TENANT_ID="${REACT_APP_AZURE_TENANT_ID:-$(get_setting NODE_APP_AZURE_TENANT_ID)}"
+
+          for variable in \
+            REACT_APP_SERVER_API \
+            REACT_APP_WEB_APP_URL \
+            REACT_APP_AZURE_CLIENT_ID \
+            REACT_APP_AZURE_TENANT_ID
+          do
+            if [ -z "${!variable:-}" ]; then
+              echo "Required Azure app setting is missing: $variable" >&2
+              exit 1
+            fi
+          done
 
           {
             printf 'REACT_APP_SERVER_API=%s\n' "$REACT_APP_SERVER_API"
             printf 'REACT_APP_WEB_APP_URL=%s\n' "$REACT_APP_WEB_APP_URL"
-            printf 'REACT_APP_AZURE_CLIENT_ID=%s\n' "$NODE_APP_AZURE_CLIENT_ID"
-            printf 'REACT_APP_AZURE_TENANT_ID=%s\n' "$NODE_APP_AZURE_TENANT_ID"
+            printf 'REACT_APP_AZURE_CLIENT_ID=%s\n' "$REACT_APP_AZURE_CLIENT_ID"
+            printf 'REACT_APP_AZURE_TENANT_ID=%s\n' "$REACT_APP_AZURE_TENANT_ID"
           } > .env.production
 
           echo "Frontend .env.production created."
@@ -111,8 +126,8 @@ jobs:
             fi
 
             sudo mkdir -p /var/www/safetrack
-            sudo rm -rf /var/www/safetrack/*
-            sudo cp -r "$OUTPUT_DIR"/* /var/www/safetrack/
+            sudo find /var/www/safetrack -mindepth 1 -delete
+            sudo cp -a "$OUTPUT_DIR/." /var/www/safetrack/
 
             sudo nginx -t
             sudo systemctl reload nginx
