@@ -14,7 +14,6 @@ const Dashboard = () => {
   const [userTable, setUserTable] = React.useState([])
   const [xmlTable, setXmlTable] = React.useState([])
   const [nonXmlTable, setNonXmlTable] = React.useState([])
-
   const getLevelEmployees = (clientEmployees, level) =>{
     return clientEmployees.filter((emp) => emp.level === level)
   }  
