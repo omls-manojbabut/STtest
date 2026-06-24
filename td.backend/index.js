@@ -5,6 +5,7 @@ import clientsRouter from './routes/clients.route.js';
 import employeeRouter from './routes/employees.route.js';
 import casesRouter from './routes/cases.routes.js';
 import clientWorkFlowCasesRouter from './routes/clientWorkFlowCases.route.js';
+import importLogsRouter from './routes/importLogs.route.js';
 import { startScheduler } from './controllers/autoFetchEmails.js';
 import pkg from 'body-parser';
 const { json } = pkg;
@@ -21,11 +22,13 @@ app.use('/api/cases', casesRouter);
 app.use('/api/employee', employeeRouter);
 app.use('/api/clients', clientsRouter)
 app.use('/api/clientWorkFlowCases', clientWorkFlowCasesRouter);
+app.use('/api/import-logs', importLogsRouter);
 // app.use('/', 'hello')
 
 // Sync models and start server - and set { alter: true } in sync to updated when models are updated
 
-dB.sequelize.sync().then(() => {
+dB.sequelize.sync().then(async () => {
+  await dB.ensureImportLogSchema();
   console.log(process.env.NODE_APP_AZURE_MYSQL_DATABASE?.toLocaleUpperCase() + ": Database synced✅ (tables created if not existing)");
   startScheduler()
   const PORT = process.env.NODE_APP_PORT || 5000;

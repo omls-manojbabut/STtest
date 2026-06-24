@@ -16,6 +16,7 @@ const TriageCases = lazy(() => import('./pages/TriageCases'))
 const BookIn = lazy(() => import('./pages/BookIn'))
 const Login = lazy(() => import('./Login'))
 const ClientWorkFlowCases = lazy(() => import('./pages/ClientWorkFlowCases'))
+const ImportLogs = lazy(() => import('./pages/ImportLogs'))
 
 function App() {
   return (
@@ -35,6 +36,8 @@ function App() {
             <Route path="/triage-cases" element={<TriageCases />} />
             <Route path="/book-in" element={<BookIn />} />
             <Route path="/client-cases" element={<ClientWorkFlowCases />} />
+            <Route path="/import-logs" element={<ImportLogs />} />
+            <Route path="/import-logs/:id" element={<ImportLogs />} />
           </Routes>
           <footer className="app-footer">
             <span>Powered by:</span>

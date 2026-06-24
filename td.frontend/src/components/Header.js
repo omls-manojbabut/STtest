@@ -148,6 +148,15 @@ const Header = () => {
               Employee Tracker
             </NavLink> : null
             }
+            {isAdmin || isManager ?
+            <NavLink
+              className={({ isActive }) => (isActive ? 'active ' : '') + 'nav-item nav-link nav-cases'}
+              to="/import-logs"
+            >
+              <span className="nav-icon" />
+              Import Logs
+            </NavLink> : null
+            }
           </Nav>
           <Nav className="ms-auto align-items-center d-none d-sm-flex app-nav app-nav-right">
           {

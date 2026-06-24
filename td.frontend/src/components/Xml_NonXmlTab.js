@@ -8,6 +8,7 @@ import { useGlobalData } from '../services/GlobalContext';
 import { availableAssigneesOptions, getClientAssigneesOfRole } from '../services/Common';
 import { Comparator } from 'react-bootstrap-table2-filter';
 import { useWorkFlowAssignees } from '../customHooks/customHooks';
+import ImportSummaryModal from './ImportSummaryModal';
 
 const ExportModal = lazy(() => import('./ExportModal'))
 const AssignmentEditModal = lazy(() => import('./AssignmentEditModal'));
@@ -34,6 +35,8 @@ const XmlNonXmlTab = ({ labels, tab, showUserCasesOnly, hasIntake_Review_Feature
   const [totalSize, setTotalSize] = useState(0);
   const [filterSelected, setFilterSelected] = useState({})
   const [filterClearVersion, setFilterClearVersion] = useState(0);
+  const [importSummary, setImportSummary] = useState(null);
+  const [showImportSummary, setShowImportSummary] = useState(false);
   const {triages} = useWorkFlowAssignees()
 
   const {isAdminOrManager} = useGlobalData();
@@ -104,10 +107,7 @@ const XmlNonXmlTab = ({ labels, tab, showUserCasesOnly, hasIntake_Review_Feature
       setPage(response?.page);
       setSizePerPage(response?.pageSize);
       setTotalSize(response?.total);
-      
-      if (results?.length > 0) {
-        setXml_nonXmlData(results);
-      }
+      setXml_nonXmlData(results || []);
     } catch (error) {
       console.error("Error fetching XML data:", error);
     }finally{
@@ -127,9 +127,17 @@ const XmlNonXmlTab = ({ labels, tab, showUserCasesOnly, hasIntake_Review_Feature
     if(jsonData && jsonData.length > 0){
     
       const bookInType = tab === 'all' ? null : tab;
-      const response = await postBookInCase(jsonData, currentClientId, bookInType, xml_nonXmlData, hasIntake_Review_Feature ? 'Intake and Assessment' : 'BookIn');
+      const response = await postBookInCase(jsonData, currentClientId, bookInType, xml_nonXmlData, hasIntake_Review_Feature ? 'Intake and Assessment' : 'BookIn', {
+        fileName: file.name,
+        importType: "XML"
+      });
 
-      setXml_nonXmlData((prev) => [...prev, ...response]);
+      const createdCases = Array.isArray(response) ? response : response?.cases || [];
+      setXml_nonXmlData((prev) => [...prev, ...createdCases]);
+      if(response?.importSummary){
+        setImportSummary(response.importSummary);
+        setShowImportSummary(true);
+      }
     }else{
       alert("No data found in the file.");
     }
@@ -254,6 +262,17 @@ const XmlNonXmlTab = ({ labels, tab, showUserCasesOnly, hasIntake_Review_Feature
     }
   }
 
+  const setDataForView = useCallback((updater) => {
+    if (!showUserCasesOnly) {
+      setXml_nonXmlData(updater);
+      return;
+    }
+    setXml_nonXmlData((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      return Array.isArray(next) ? next.filter((item) => !item.bookInCompletedAt) : next;
+    });
+  }, [showUserCasesOnly]);
+
   const handleTableChange = async (type, {filters, sortField,sortOrder, page, sizePerPage }) => {
     setFilterSelected(filters)
     if(isClearingFiltersRef.current){
@@ -272,8 +291,9 @@ const XmlNonXmlTab = ({ labels, tab, showUserCasesOnly, hasIntake_Review_Feature
     const status = hasIntake_Review_Feature ? 'Intake and Assessment' : 'BookIn';
     const bookInType = tab === 'all' ? null : tab;
     try {
-      const res = await fetchFilteredCases(filters, page, sizePerPage, sortField, 
+      const res = await fetchFilteredCases(filters, page, sizePerPage, sortField,
         sortOrder, currentClientId, status, false, bookInType, showUserCasesOnly ? loggedUserName : null);
+      if (res?.error) return;
       const updatedData = res.data;
       setPage(res.page);
       setSizePerPage(res.pageSize);
@@ -311,7 +331,7 @@ const XmlNonXmlTab = ({ labels, tab, showUserCasesOnly, hasIntake_Review_Feature
           data={xml_nonXmlData} 
           setSelectedCaseIds={setSelectedXmlCases}
           selectedCaseIds={selectedXmlCases} 
-          setData={setXml_nonXmlData}
+          setData={setDataForView}
           hideFilters={hideFilters}
           onTableChange={handleTableChange}
           page={page}
@@ -327,6 +347,11 @@ const XmlNonXmlTab = ({ labels, tab, showUserCasesOnly, hasIntake_Review_Feature
           onClose={() => handleModal('import')}
           title={tab === 'all' ? "Import Intake file" : "Import XML file (Intake)"}
           onFileChange={handleImportFile}
+        />
+        <ImportSummaryModal
+          show={showImportSummary}
+          summary={importSummary}
+          onClose={() => setShowImportSummary(false)}
         />
         <AddCaseModal show={modals.add}
         onClose={() => handleModal('add')} 

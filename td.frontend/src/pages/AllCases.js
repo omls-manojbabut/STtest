@@ -9,6 +9,7 @@ import { Comparator } from 'react-bootstrap-table2-filter';
 import { useTableColumns } from '../customHooks/useTableColumns';
 import { updateAssignmentFields } from '../services/Helpers';
 import { CV } from '../commonVariables/Variables';
+import ImportSummaryModal from '../components/ImportSummaryModal';
 
 const AgGridTrackTable = lazy(() => import('../components/AgGridTrackTable'));
 const ImportModal = lazy(() => import('../components/ImportModal'))
@@ -28,6 +29,8 @@ const AllCases = () => {
   const [filterClearVersion, setFilterClearVersion] = useState(0)
   const didFetchRef = React.useRef(false);
   const [filterSelected, setFilterSelected] = useState({})
+  const [importSummary, setImportSummary] = useState(null);
+  const [showImportSummary, setShowImportSummary] = useState(false);
   const filterRegistryRef = React.useRef([]);
   const isClearingFiltersRef = React.useRef(false);
   const  columns  = useTableColumns()
@@ -82,8 +85,15 @@ const AllCases = () => {
     let {jsonData, isMasterTracker} = await jsonDataFromFile(file, false);
     console.log("isMasterTracker", isMasterTracker, jsonData.length)
     if(jsonData.length && isMasterTracker){
-      await postCases(jsonData, currentClientId)
+      const posted = await postCases(jsonData, currentClientId, {
+        fileName: file.name,
+        pageSource: "All Cases"
+      })
       await fetchAllCasesCallback(page, sizePerPage);
+      if(posted?.importSummary){
+        setImportSummary(posted.importSummary);
+        setShowImportSummary(true);
+      }
       handleClose();
     }
     if((hasBookInFeature || hasTriageFeature) && !isMasterTracker){
@@ -97,7 +107,12 @@ const AllCases = () => {
       }
       if(posted.status === 200){
         await fetchAllCasesCallback(page, sizePerPage);
-        alert(`Successfully fetched rows of ${posted.data.rows} and processed your request.`)
+        if(posted.data?.importSummary){
+          setImportSummary(posted.data.importSummary);
+          setShowImportSummary(true);
+        }else{
+          alert(`Successfully fetched rows of ${posted.data.rows} and processed your request.`)
+        }
         handleClose();
       }
     }
@@ -328,6 +343,11 @@ const AllCases = () => {
         title={"Import Line Listing"}
         onFileChange={handleImportFile}
         />
+      <ImportSummaryModal
+        show={showImportSummary}
+        summary={importSummary}
+        onClose={() => setShowImportSummary(false)}
+      />
 
       <AssignmentEditModal 
         show={assignModalShow} 

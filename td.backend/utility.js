@@ -5,6 +5,10 @@ import { fetchAllClientWFCases, fetchAvailableEmployees, fetchOpenCases, postNew
 const xmlSources = ['L2A', 'MLM', 'MHRA', 'China HA', 'China HA (R3 XML files)']
 const nonXmlSources = ['Clinical trials','Canada MHPD', 'MHPD', 'Literature', 'NAG', 'NAG/MICC', 'MICC','I&EM, EU','Amgen', 'TGA-Australia DAEN']
 
+const isBlankRowItem = (row) =>
+  !row["Receipt#"] && !row["Safety Report ID"] && !row["AER#"]
+  && !row["Case Number"] && !row["Case Num"] && !row["WorkFlow Activity"] && !row["Case Status"];
+
 const assignRoundRobin = (assignees, cases, config) => {
   if(!cases || cases.length === 0) return [];
   let index = 0;
@@ -143,6 +147,9 @@ export const fetchBookInAvailability = (clientAssignees, existingAllCases, role)
 export const processCaseData = async (dataFromLL, createdBy, client) => {
   let casesToCreate = [];
   let casesToUpdate = []
+  const importDetails = [];
+  let blankRowsSkipped = 0;
+  const seenIdentifiers = { receiptNumbers: new Set(), safetyReportIds: new Set(), caseNumbers: new Set() };
 
   const clientId = client.id;
   const hasTriage = client.showTriage;
@@ -157,7 +164,23 @@ export const processCaseData = async (dataFromLL, createdBy, client) => {
 
   const allEmployees = employeesRes.map(e => e?.dataValues) || []
   if(!allEmployees || allEmployees.length === 0){
-    return {status: 400, error: 'No employees found for case assignment. Please add employees.'};
+    return {
+      status: 400,
+      error: 'No employees found for case assignment. Please add employees.',
+      blankRowsSkipped: 0,
+      importDetails: dataFromLL
+        .filter(item => !isBlankRowItem(item))
+        .map((item, index) => buildImportDetail(item, index + 2, clientId, "Skipped", `No employee allocation found for project/client ${client.name}`, createdBy, null, {}, {
+          columnName: "Employee Tracker",
+          currentValue: "(no employees configured)",
+          correctionRequired: `Configure at least one active employee in Employee Tracker for project '${client.name}', then import again.`,
+          expectedValue: "At least one active employee with an appropriate role in Employee Tracker",
+          errorCategory: "ALLOCATION",
+          errorSeverity: "Critical",
+          validationStage: "EMPLOYEE_ALLOCATION",
+          allocationAttempted: true
+        }))
+    };
   }
 
   let allOpenCases = openCasesRes?.map(cas => cas.dataValues)?.map(o => ({...o, casesOpen: getDaysOpen(o)})) || [];
@@ -184,28 +207,91 @@ export const processCaseData = async (dataFromLL, createdBy, client) => {
   let xmlCasesToCreate = new Map();
   let nonXMlCasesToCreate = new Map();
 
-  for (const item of dataFromLL) {
+  for (const [index, item] of dataFromLL.entries()) {
   // dataFromLL.forEach(item => {
+    const rowNumber = index + 2;
+
+    if (isBlankRowItem(item)) {
+      blankRowsSkipped++;
+      continue;
+    }
+
     let llCase = mapCaseToApiFormat(item, clientId);
+    llCase.__importRowNumber = rowNumber;
+    llCase.__rawImportRow = item;
     const caseStatusLL = llCase.caseStatus
     const normalizedCaseStatus = normalize(caseStatusLL)
     llCase.casesOpen = getDaysOpen(llCase);
     const caseNumber = normalize(llCase.caseNumber);
-    if(!caseStatusLL) continue;
-    
-    let existingCase = allOpenCases?.find(c => normalize(c.caseNumber) === caseNumber);
-    const sameCaseStatus = existingCase && normalize(existingCase.caseStatus) === normalizedCaseStatus; 
-    // const classifiedCases = classifyCases(mappedCases);
-    if(sameCaseStatus && !clientWorkFlowCasesMap?.has(caseNumber)) continue; // if case status is same, no update needed, skip to next case
+    console.log("[ImportLogs] row", rowNumber, {
+      safetyReportId: llCase.safetyReportId,
+      receiptNumber: llCase.rctNumber,
+      workflow: caseStatusLL
+    });
 
-    if(hasBookIn && hasTriage){
-      llCase.code = sourceBasedClassification(llCase)
+    // In-file duplicate detection — check before any Map or array processing
+    const inFileReceipt = normalize(llCase.rctNumber);
+    const inFileSafetyId = normalize(llCase.safetyReportId);
+    const inFileCaseNum = normalize(llCase.caseNumber);
+    let inFileDupColumn = null;
+    let inFileDupValue = null;
+    if (inFileReceipt && seenIdentifiers.receiptNumbers.has(inFileReceipt)) {
+      inFileDupColumn = "Receipt#"; inFileDupValue = llCase.rctNumber;
+    } else if (inFileSafetyId && seenIdentifiers.safetyReportIds.has(inFileSafetyId)) {
+      inFileDupColumn = "Safety Report ID"; inFileDupValue = llCase.safetyReportId;
+    } else if (inFileCaseNum && seenIdentifiers.caseNumbers.has(inFileCaseNum)) {
+      inFileDupColumn = "Case Number"; inFileDupValue = llCase.caseNumber;
+    }
+    if (inFileDupColumn) {
+      pushImportDetail(importDetails, item, rowNumber, clientId, "Duplicate",
+        `${inFileDupColumn} ${inFileDupValue} appears more than once in the uploaded file`,
+        createdBy, llCase, {}, {
+          columnName: inFileDupColumn,
+          currentValue: inFileDupValue,
+          correctionRequired: "Remove the duplicate row from the uploaded file and import again.",
+          expectedValue: `A unique ${inFileDupColumn} not already present in this file`,
+          errorCategory: "DUPLICATE_IN_FILE",
+          errorSeverity: "Warning",
+          validationStage: "DUPLICATE_CHECK"
+        });
+      continue;
+    }
+    if (inFileReceipt) seenIdentifiers.receiptNumbers.add(inFileReceipt);
+    if (inFileSafetyId) seenIdentifiers.safetyReportIds.add(inFileSafetyId);
+    if (inFileCaseNum) seenIdentifiers.caseNumbers.add(inFileCaseNum);
+
+    if(!caseStatusLL) {
+      pushImportDetail(importDetails, item, rowNumber, clientId, "Skipped", "Required field missing: Case Status", createdBy, llCase, {}, {
+        columnName: "Case Status",
+        currentValue: "(blank)",
+        correctionRequired: "Fill in the Case Status (WorkFlow Activity) column before importing again.",
+        expectedValue: "Data Entry, Quality Review, Medical Review, Reporting, Intake and Assessment, Triage",
+        errorCategory: "MANDATORY_FIELD",
+        errorSeverity: "Critical",
+        validationStage: "MANDATORY_FIELD"
+      });
+      continue;
     }
     
+    let existingCase = findExistingImportCase(allOpenCases, llCase);
+    const sameCaseStatus = existingCase && normalize(existingCase.caseStatus) === normalizedCaseStatus; 
+    // const classifiedCases = classifyCases(mappedCases);
+    if(sameCaseStatus && !clientWorkFlowCasesMap?.has(caseNumber)) {
+      const dupInfo = duplicateReason(existingCase, llCase);
+      pushImportDetail(importDetails, item, rowNumber, clientId, "Duplicate", dupInfo.reason, createdBy, llCase, {}, dupInfo);
+      continue; // if case status is same, no update needed, skip to next case
+    }
+
+    if(hasBookIn){
+      llCase.code = sourceBasedClassification(llCase)
+    }
+
     if(normalizedCaseStatus?.includes('triage') || normalizedCaseStatus === 'review'){
       if(hasTriage){
         if(existingCase){
           const wCase = updatedCaseFields(existingCase, caseStatusLL);
+          wCase.__importRowNumber = rowNumber;
+          wCase.__rawImportRow = item;
           if(!wCase.triageAssignedTo){
             unAssignedTriageCases.push(wCase);
           }else{
@@ -213,19 +299,59 @@ export const processCaseData = async (dataFromLL, createdBy, client) => {
           }
         }else{
           const caseToCreate = createdNameDate(llCase, createdBy);
+           caseToCreate.__importRowNumber = rowNumber;
+           caseToCreate.__rawImportRow = item;
            newTriageCases.push(caseToCreate);
-        }       
+        }
+      } else {
+        pushImportDetail(importDetails, item, rowNumber, clientId, "Skipped",
+          "Triage workflow is not enabled for the selected client/project",
+          createdBy, llCase, {}, {
+            columnName: "WorkFlow Activity",
+            currentValue: llCase.caseStatus,
+            correctionRequired: "Contact your administrator to enable Triage for this project, or select a client/project that supports Triage workflow.",
+            expectedValue: "A client/project with Triage workflow enabled",
+            errorCategory: "CLIENT_CONFIG",
+            errorSeverity: "Critical",
+            validationStage: "WORKFLOW_VALIDATION"
+          });
+        continue;
       }
-    }else if(normalizedCaseStatus === 'intake and assessment' && hasBookIn && hasTriage){
-      
-      processIntakeCases(llCase, xml_NonXmlCasesToUpdate, xmlCasesToCreate, nonXMlCasesToCreate, existingCase, createdBy)
+    }else if(normalizedCaseStatus === 'intake and assessment' && hasBookIn){
+
+      processIntakeCases(llCase, xml_NonXmlCasesToUpdate, xmlCasesToCreate, nonXMlCasesToCreate, existingCase, createdBy, hasTriage)
+
+    }else if(normalizedCaseStatus === 'intake and assessment'){
+      pushImportDetail(importDetails, item, rowNumber, clientId, "Skipped", "Intake and Assessment workflow is not enabled for this client", createdBy, llCase, {}, {
+        columnName: "WorkFlow Activity",
+        currentValue: llCase.caseStatus,
+        correctionRequired: "Contact your administrator to enable Book In for this project, or use a different workflow value.",
+        expectedValue: "Data Entry, Quality Review, Medical Review, Reporting, Triage",
+        errorCategory: "CLIENT_CONFIG",
+        errorSeverity: "Critical",
+        validationStage: "WORKFLOW_VALIDATION"
+      });
+      continue;
 
     }else if(!normalizedCaseStatus?.includes('triage')){
       const caseNumber = normalize(llCase.caseNumber);
       const clientWorkFlowCase = clientWorkFlowCasesMap?.get(caseNumber);
       if(existingCase){
-        if(normalize(existingCase.caseStatus) === 'bookin') continue; // if case is in bookin, skip processing as it will be handled in bookin section
+        if(normalize(existingCase.caseStatus) === 'bookin') {
+          pushImportDetail(importDetails, item, rowNumber, clientId, "Skipped", "Existing Book In case will be handled in Book In workflow", createdBy, llCase, {}, {
+            columnName: "WorkFlow Activity",
+            currentValue: llCase.caseStatus,
+            correctionRequired: "No action needed — this case is already in the Book In workflow and will be processed from the Book In page.",
+            expectedValue: "N/A",
+            errorCategory: "DATA_QUALITY",
+            errorSeverity: "Info",
+            validationStage: "WORKFLOW_VALIDATION"
+          });
+          continue;
+        }
           const wCase = updatedCaseFields(existingCase, caseStatusLL);
+          wCase.__importRowNumber = rowNumber;
+          wCase.__rawImportRow = item;
           if(!wCase.isCaseOpen){
             activeCasesToClose.push(wCase);
           }else if(toSkipClientCases && clientWorkFlowCasesMap.has(caseNumber)){
@@ -248,7 +374,19 @@ export const processCaseData = async (dataFromLL, createdBy, client) => {
       }else{
         if(caseStatusLL !== 'Closed' && caseStatusLL !== 'Archival' && caseStatusLL !== 'Case Archival' && caseStatusLL !== 'Exit') {
             const caseToCreate = createdNameDate(llCase, createdBy);
+            caseToCreate.__importRowNumber = rowNumber;
+            caseToCreate.__rawImportRow = item;
             workFlowCasesToCreate.push(caseToCreate);
+        }else{
+          pushImportDetail(importDetails, item, rowNumber, clientId, "Skipped", `Invalid status value: ${caseStatusLL}`, createdBy, llCase, {}, {
+            columnName: "Case Status",
+            currentValue: caseStatusLL,
+            correctionRequired: "Remove rows with status Closed/Archival/Exit if you do not intend to import them, or change the Case Status to an active workflow value.",
+            expectedValue: "Data Entry, Quality Review, Medical Review, Reporting, Intake and Assessment, Triage",
+            errorCategory: "DATA_QUALITY",
+            errorSeverity: "Info",
+            validationStage: "WORKFLOW_VALIDATION"
+          });
         }
       }
     }
@@ -277,9 +415,9 @@ export const processCaseData = async (dataFromLL, createdBy, client) => {
     casesToUpdate = [...casesToUpdate, ...assignedTriageCases, ...triageCasesToUpdate];
   }
 
-  if(hasBookIn && hasTriage){
+  if(hasBookIn){
 
-    const bookInCasesToConsiderForAssignment = allOpenCases.length ? allOpenCases.filter(item => item.caseStatus === 'Intake and Assessment' 
+    const bookInCasesToConsiderForAssignment = allOpenCases.length ? allOpenCases.filter(item => item.caseStatus === 'Intake and Assessment'
           && !item.bookInAssignedTo && item.bookInType && ['xml', 'non-xml'].includes(item.bookInType.toLowerCase())) : [];
 
     const xml_NonXmlCasesToUpdateLL = Array.from(xml_NonXmlCasesToUpdate.values())
@@ -360,8 +498,133 @@ export const processCaseData = async (dataFromLL, createdBy, client) => {
   if(toSkipClientCases && clientWorkFlowCasesToUpdate.length > 0){
     await bulkUpdateClientWorkFlowCases(clientWorkFlowCasesToUpdate, createdBy);
   }
-  return  {created: createdCasesCount, updated: updatedCasesCount};
+  const importedFileRows = [...casesToCreate, ...casesToUpdate, ...activeCasesToClose]
+    .filter((item) => item.__importRowNumber);
+  importedFileRows.forEach((item) => {
+    const assigned = getAssignedImportInfo(item);
+    const norm = item.__statusNormalized;
+    const baseReason = assigned.assignedTo ? "Imported and assigned" : "Imported without available assignee";
+    const reason = norm ? `${baseReason}. Case Status normalized from '${norm.from}' to '${norm.to}'.` : baseReason;
+    const errorInfo = norm
+      ? { allocationAttempted: true, errorCategory: "CLIENT_CONFIG", errorSeverity: "Warning", validationStage: "STATUS_NORMALIZATION", columnName: "Case Status", currentValue: norm.from, expectedValue: norm.to, correctionRequired: `Update the CSV 'Case Status' column to '${norm.to}' for this client to avoid this warning in future imports.` }
+      : { allocationAttempted: true };
+    pushImportDetail(importDetails, item.__rawImportRow || item, item.__importRowNumber, clientId, "Imported", reason, createdBy, item, assigned, errorInfo);
+  });
+  console.log("[ImportLogs] processCaseData detail rows prepared:", importDetails.length);
+
+  return { created: createdCasesCount, updated: updatedCasesCount, importDetails, blankRowsSkipped };
 }
+
+const pushImportDetail = (importDetails, rawRow, rowNumber, clientId, status, reason, importedBy, mappedCase, assigned = {}, errorInfo = {}) => {
+  const detail = buildImportDetail(rawRow, rowNumber, clientId, status, reason, importedBy, mappedCase, assigned, errorInfo);
+  console.log("[ImportLogs] row decision", {
+    rowNumber: detail.rowNumber,
+    safetyReportId: detail.safetyReportId,
+    receiptNumber: detail.receiptNumber,
+    decision: detail.importResult,
+    reason: detail.reason,
+    columnName: detail.columnName,
+    correctionRequired: detail.correctionRequired
+  });
+  importDetails.push(detail);
+};
+
+const findExistingImportCase = (allOpenCases, llCase) => {
+  const caseNumber = normalize(llCase.caseNumber);
+  const safetyReportId = normalize(llCase.safetyReportId);
+  const receiptNumber = normalize(llCase.rctNumber);
+  return allOpenCases?.find(c =>
+    (caseNumber && normalize(c.caseNumber) === caseNumber)
+    || (safetyReportId && normalize(c.safetyReportId) === safetyReportId)
+    || (receiptNumber && normalize(c.rctNumber) === receiptNumber)
+  );
+};
+
+const duplicateReason = (existingCase, llCase) => {
+  const base = { errorCategory: "DUPLICATE", errorSeverity: "Info", validationStage: "DUPLICATE_CHECK" };
+  if (llCase.safetyReportId && normalize(existingCase?.safetyReportId) === normalize(llCase.safetyReportId)) {
+    return {
+      ...base,
+      reason: `Safety Report ID already exists: ${llCase.safetyReportId}`,
+      columnName: "Safety Report ID",
+      currentValue: llCase.safetyReportId,
+      correctionRequired: "Remove this row from the file. The case already exists in SafeTrack. To update it, use the Edit function instead of importing again.",
+      expectedValue: "A unique Safety Report ID not already present in SafeTrack"
+    };
+  }
+  if (llCase.caseNumber && normalize(existingCase?.caseNumber) === normalize(llCase.caseNumber)) {
+    return {
+      ...base,
+      reason: "Case already exists with same case number and active workflow",
+      columnName: "Case Number",
+      currentValue: llCase.caseNumber,
+      correctionRequired: "Remove this row from the file. The case already exists in SafeTrack. To update it, use the Edit function instead of importing again.",
+      expectedValue: "A unique Case Number not already present in SafeTrack"
+    };
+  }
+  if (llCase.rctNumber && normalize(existingCase?.rctNumber) === normalize(llCase.rctNumber)) {
+    return {
+      ...base,
+      reason: `Receipt number already exists: ${llCase.rctNumber}`,
+      columnName: "Receipt#",
+      currentValue: llCase.rctNumber,
+      correctionRequired: "Remove this row from the file. The receipt number already exists in SafeTrack.",
+      expectedValue: "A unique Receipt Number not already present in SafeTrack"
+    };
+  }
+  return {
+    ...base,
+    reason: "Duplicate record already exists",
+    columnName: "Case Number / Safety Report ID / Receipt#",
+    currentValue: llCase.caseNumber || llCase.safetyReportId || llCase.rctNumber || "(unknown)",
+    correctionRequired: "Remove this duplicate row from the file or update the existing case instead of importing again.",
+    expectedValue: "Unique identifiers not already present in SafeTrack"
+  };
+};
+
+const buildImportDetail = (rawRow, rowNumber, clientId, status, reason, importedBy, mappedCase, assigned = {}, errorInfo = {}) => ({
+  rowNumber,
+  receiptNumber: mappedCase?.rctNumber || rawRow["Receipt#"] || rawRow["Receipt Number"] || null,
+  caseNumber: mappedCase?.caseNumber || rawRow["AER#"] || rawRow["Case Number"] || rawRow["Case ID"] || rawRow["Case Num"] || null,
+  authorityNumber: mappedCase?.authorityNumber || rawRow["Authority number"] || null,
+  safetyReportId: mappedCase?.safetyReportId || rawRow["Safety Report ID"] || rawRow["Safety report ID"] || rawRow["Safety reportID"] || null,
+  uniqueReference: mappedCase?.caseNumber || mappedCase?.authorityNumber || mappedCase?.safetyReportId || rawRow["Receipt#"] || null,
+  projectId: clientId,
+  clientId,
+  source: mappedCase?.Source || rawRow.Source || null,
+  pageSource: "All Cases",
+  workflowActivity: rawRow["WorkFlow Activity"] || rawRow["Workflow Activity"] || mappedCase?.caseStatus || null,
+  fileStatus: rawRow.Status || rawRow.status || null,
+  importResult: status,
+  status,
+  assignedTo: assigned.assignedTo || null,
+  assignedWorkflow: assigned.assignedWorkflow || null,
+  reason,
+  columnName: errorInfo.columnName || null,
+  currentValue: errorInfo.currentValue !== undefined ? String(errorInfo.currentValue) : null,
+  expectedValue: errorInfo.expectedValue || null,
+  correctionRequired: errorInfo.correctionRequired || null,
+  errorCategory: errorInfo.errorCategory || null,
+  errorSeverity: errorInfo.errorSeverity || null,
+  validationStage: errorInfo.validationStage || null,
+  allocationAttempted: typeof errorInfo.allocationAttempted === 'boolean' ? errorInfo.allocationAttempted : false,
+  allocationFailReason: errorInfo.allocationFailReason || null,
+  errorMessage: status === "Failed" ? reason : null,
+  createdCaseId: mappedCase?.id || null,
+  rawReference: rawRow,
+  importedBy,
+  importedAt: formattedIST()
+});
+
+const getAssignedImportInfo = (item) => {
+  if (item?.bookInAssignedTo) return { assignedTo: item.bookInAssignedTo, assignedWorkflow: "BookIn" };
+  if (item?.triageAssignedTo) return { assignedTo: item.triageAssignedTo, assignedWorkflow: "Triage" };
+  if (item?.de) return { assignedTo: item.de, assignedWorkflow: "DE" };
+  if (item?.qr) return { assignedTo: item.qr, assignedWorkflow: "QR" };
+  if (item?.mr) return { assignedTo: item.mr, assignedWorkflow: "MR" };
+  if (item?.reportingAssignedTo) return { assignedTo: item.reportingAssignedTo, assignedWorkflow: "Reporting" };
+  return { assignedTo: null, assignedWorkflow: null };
+};
 
 const assignIntakeAssCases = (xml_NonXmlCasesToUpdate, xmlCasesToCreate, nonXMlCasesToCreate, bookInXmlAvailable, bookInNonXmlAvailable) => {
     let xml_nonXmlUpdate = []
@@ -387,20 +650,31 @@ const assignIntakeAssCases = (xml_NonXmlCasesToUpdate, xmlCasesToCreate, nonXMlC
     return {xml_nonXmlUpdate, xml_nonXmlToCreate};
 }
 
-const processIntakeCases = (intakeAssCase, xml_NonXmlCasesToUpdate, xmlCasesToCreate, nonXMlCasesToCreate, activeBookInCase, createdBy) => {
+const processIntakeCases = (intakeAssCase, xml_NonXmlCasesToUpdate, xmlCasesToCreate, nonXMlCasesToCreate, activeBookInCase, createdBy, hasTriage) => {
     if(intakeAssCase.caseStatus?.toLowerCase().trim() === 'intake and assessment'){
-      const key = intakeAssCase.caseNumber || intakeAssCase.rctNumber      
+      const key = intakeAssCase.caseNumber || intakeAssCase.rctNumber
       const code = sourceBasedClassification(intakeAssCase);
+      const caseStatus = hasTriage ? 'Intake and Assessment' : 'BookIn';
+      const normalized = caseStatus !== intakeAssCase.caseStatus
+        ? { __statusNormalized: { from: intakeAssCase.caseStatus, to: caseStatus } }
+        : {};
 
       if(activeBookInCase){
-        xml_NonXmlCasesToUpdate.set(key, {...activeBookInCase, caseStatus: intakeAssCase.caseStatus, code : code})
+        xml_NonXmlCasesToUpdate.set(key, {
+          ...activeBookInCase,
+          caseStatus,
+          code,
+          __importRowNumber: intakeAssCase.__importRowNumber,
+          __rawImportRow: intakeAssCase.__rawImportRow,
+          ...normalized
+        })
       }else {
         if(code){
           if(xmlSources.includes(code)){
-            const value = {...intakeAssCase, bookInType : 'xml', code: code, createdOn: formattedIST(), createdBy: createdBy || null}
+            const value = {...intakeAssCase, caseStatus, bookInType : 'xml', code, createdOn: formattedIST(), createdBy: createdBy || null, ...normalized}
             xmlCasesToCreate.set(key, value)
           }else if(nonXmlSources.includes(code)){
-            const value = {...intakeAssCase, bookInType : 'non-xml', code: code, createdOn: formattedIST(), createdBy: createdBy || null}
+            const value = {...intakeAssCase, caseStatus, bookInType : 'non-xml', code, createdOn: formattedIST(), createdBy: createdBy || null, ...normalized}
             nonXMlCasesToCreate.set(key, value)
           }
         }
@@ -437,9 +711,9 @@ const sourceBasedClassification = (intakeAssCase) => {
     } else if (safetyReportId?.includes('drl-usa') || safetyReportId?.includes('drl-canada')) {
       code = 'NAG';
     } else if (coi) {
-      code = 'i&EM, EU';
+      code = 'I&EM, EU';
     }
-    if(!code) code = 'i&EM, EU';
+    if(!code) code = 'I&EM, EU';
     return code?.trim();
 }
 

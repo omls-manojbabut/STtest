@@ -192,6 +192,15 @@ const focusInlineControlInCell = (event) => {
 
   window.setTimeout(() => {
     const api = event.api;
+    // Guard: if focus already moved to a different cell (e.g. user Tabbed away, or
+    // node.setData re-fired onCellFocused for a stale cell), do nothing.
+    const focusedCell = api?.getFocusedCell?.();
+    if (
+      !focusedCell ||
+      focusedCell.rowIndex !== event.rowIndex ||
+      focusedCell.column?.getColId() !== event.column?.getColId()
+    ) return;
+
     const row = api?.getDisplayedRowAtIndex?.(event.rowIndex);
     const colDef = event.column?.getColDef?.();
     if (!isColumnEditableForRow(colDef, row?.data)) return;
@@ -202,11 +211,16 @@ const focusInlineControlInCell = (event) => {
     const control = cell?.querySelector?.('.ag-inline-control');
     if (!control) return;
 
+    const alreadyFocused = document.activeElement === control;
     control.focus();
     if (control.tagName !== 'SELECT' && typeof control.select === 'function') {
       control.select();
     }
-    if (control.tagName === 'SELECT') {
+    // Only open the picker when genuinely focusing this cell for the first time.
+    // If the select is already focused (e.g. node.setData re-triggered onCellFocused
+    // after a value commit), do not reopen — that would capture the next Tab keydown
+    // inside the native dropdown and prevent navigation.
+    if (control.tagName === 'SELECT' && !alreadyFocused) {
       openNativePicker(control);
     }
   }, 0);
@@ -242,14 +256,13 @@ const getNextEditableCell = (params, skipReadonlyCells) => {
 
 const moveGridFocusFromControl = (event, params) => {
   if (event.key !== 'Tab') return false;
+  // AG Grid v33+ removed api.tabToNextCell / tabToPreviousCell.
+  // Navigation is now handled by AG Grid natively when suppressKeyboardEvent
+  // returns false for Tab. We only need to prevent the browser's default Tab
+  // action and stop the React bubble so no parent handles it.
   event.preventDefault();
   event.stopPropagation();
-
-  const moved = event.shiftKey
-    ? params.api?.tabToPreviousCell?.(event.nativeEvent || event)
-    : params.api?.tabToNextCell?.(event.nativeEvent || event);
-
-  return Boolean(moved);
+  return true;
 };
 
 const getComparableValue = (value) => {
@@ -590,8 +603,13 @@ const InlineSelectCell = ({ params, options }) => {
         }
       }}
       onChange={(event) => {
-        setValue(event.target.value);
-        commitInlineValue(params, event.target.value || null);
+        const target = event.target;
+        setValue(target.value);
+        commitInlineValue(params, target.value || null);
+        // After native dropdown selection, Chrome/Edge don't reliably return focus
+        // to a tabIndex={-1} element. Re-focus explicitly so the next Tab keydown
+        // reaches our onKeyDown handler instead of the browser's tab bar.
+        target.focus();
       }}
     >
       <option value="">Unassigned</option>
@@ -1231,7 +1249,11 @@ const AgGridTrackTable = ({
     wrapHeaderText: true,
     suppressKeyboardEvent: (params) => {
       const target = params.event?.target;
-      return Boolean(target?.closest?.('.ag-inline-control, .ag-inline-date'));
+      if (!target?.closest?.('.ag-inline-control, .ag-inline-date')) return false;
+      // Allow Tab/Shift+Tab to reach AG Grid so its built-in tabToNextCell
+      // callback handles navigation. Suppress everything else so grid shortcuts
+      // (arrows, enter, escape) don't fire while an inline control is active.
+      return params.event?.key !== 'Tab';
     },
   }), []);
 
