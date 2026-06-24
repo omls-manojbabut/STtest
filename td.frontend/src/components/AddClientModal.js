@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Modal, Button } from 'react-bootstrap';
-import { createdNameDate } from '../Utility';
+import { createdNameDate } from '../services/Helpers';
 
 const AddClientModal = ({ isOpen, onClose, onSubmit, errorMssg }) => {
   const [clientName, setClientName] = useState('');
@@ -14,7 +14,7 @@ const AddClientModal = ({ isOpen, onClose, onSubmit, errorMssg }) => {
   };
 
   return (
-    <Modal show={isOpen} onHide={onClose} centered>
+    <Modal show={isOpen} onHide={onClose} backdrop="static">
       <Modal.Header closeButton>
         <Modal.Title>Add Client</Modal.Title>
       </Modal.Header>

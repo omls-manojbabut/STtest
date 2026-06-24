@@ -32,3 +32,13 @@ export const loginRequest = {
     // "User.ReadBasic.All",
   ],
 };
+
+// const ALLOWED_TENANTS = [
+//   "11111111-aaaa-bbbb-cccc-222222222222",
+//   "33333333-dddd-eeee-ffff-444444444444",
+// ];
+
+// if (!ALLOWED_TENANTS.includes(tenantId)) {
+//   throw new Error("Tenant not authorized");
+// }
+

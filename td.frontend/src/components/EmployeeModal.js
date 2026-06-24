@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Modal, Button, Form, ListGroup } from 'react-bootstrap';
 import { getUsers } from '../services/FetchUsersByGraphApi'
 import { postEmployee } from '../services/API';
@@ -10,15 +10,19 @@ const EmployeeModal = ({ show, onClose, clients }) => {
   const [filteredUsers, setFilteredUsers] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedUser, setSelectedUser] = useState(null);
-  const { loggedUserName, currentClientId, isAdmin, isCipla,hasTriageFeature } = useGlobalData();
+  const { loggedUserName, currentClientId, isAdmin, hasBookInFeature, hasTriageFeature } = useGlobalData();
   const [selectedClientId, setSelectedClientId] = useState(currentClientId || '');
   const [selectedLevel, setSelectedLevel] = useState('None');
   const [selectedPermission, setSelectedPermission] = useState('User');
+  const [target, setTarget] = useState(null);
+  const [triageTarget, setTriageTarget] = useState(null);
   const [asignTriage, setAsignTriage] = useState(false)
 
-  const clientOptions = clients;
-  const levelOptions = isCipla ? CV.rolesOptionsCipla.map(option => option.value) : CV.rolesOptions.map(option => option.value);
-  const permissionOptions = ['Admin', 'Manager', 'User'];
+  const levelOptions = useMemo(() => hasBookInFeature 
+  ? CV.rolesOptionsCipla.map(option => option.value) 
+  : CV.rolesOptions.map(option => option.value), [hasBookInFeature]);
+  
+  const permissionOptions = useMemo(() => ['Admin', 'Manager', 'User'],[]);
 
   useEffect(() => {
     const fetchUsers = async () => {
@@ -55,7 +59,9 @@ const EmployeeModal = ({ show, onClose, clients }) => {
       level: selectedLevel,
       assignTriage: asignTriage,
       permission: selectedPermission,
-      createdBy: loggedUserName
+      createdBy: loggedUserName,
+      target:target,
+      triageTarget:triageTarget
     };
     
     try {
@@ -127,7 +133,7 @@ const EmployeeModal = ({ show, onClose, clients }) => {
             isInvalid={selectedClientId === ''}
           >
             <option value="">Choose a client...</option>
-            {clientOptions.map(client => (
+            {clients.map(client => (
               <option key={client.id} value={client.id}>
                 {client.name}
               </option>
@@ -157,6 +163,26 @@ const EmployeeModal = ({ show, onClose, clients }) => {
             Please select a role.
           </Form.Control.Feedback>
         </Form.Group>
+            {
+              selectedLevel === 'Data Entry' || selectedLevel === 'Quality Review'  || selectedLevel === 'Book In/XML' || selectedLevel === 'Book In/Non-XML' ? 
+            
+         <Form.Group className="mb-3">
+          <Form.Label>{selectedLevel} Target <span style={{color: 'red'}}>*</span></Form.Label>
+            <Form.Control
+            type='number'
+            placeholder="Enter target..."
+            value={target}
+            onChange={(e) => {
+              setTarget(e.target.value);
+            }}
+            autoComplete="off"
+            required
+            isInvalid={!target && target !== ''}
+          />
+          <Form.Control.Feedback type="invalid">
+            Please enter target.
+          </Form.Control.Feedback>
+        </Form.Group> : null }
         
         <Form.Group className="mb-3">
           <Form.Label>Permission <span style={{color: 'red'}}>*</span></Form.Label>
@@ -189,6 +215,25 @@ const EmployeeModal = ({ show, onClose, clients }) => {
           />
         </Form.Group>
         : null}
+        {
+          asignTriage ?             
+         <Form.Group className="mb-3">
+          <Form.Label>Triage Target <span style={{color: 'red'}}>*</span></Form.Label>
+            <Form.Control
+            type='number'
+            placeholder="Enter triage target..."
+            value={triageTarget}
+            onChange={(e) => {
+              setTriageTarget(e.target.value);
+            }}
+            autoComplete="off"
+            required
+            isInvalid={!triageTarget && triageTarget !== ''}
+          />
+          <Form.Control.Feedback type="invalid">
+            Please enter triage target.
+          </Form.Control.Feedback>
+        </Form.Group> : null }
       </Modal.Body>
       <Modal.Footer>
         <Button variant="secondary" onClick={onClose}>

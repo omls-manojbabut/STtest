@@ -10,9 +10,9 @@ function ClientSelectModal({ open, onClose, onSelect }) {
 
   useEffect(() => {
     let filteredUser = users?.filter((user) => user.username === localStorage.getItem('userName'));    
-    if (!isAdmin && filteredUser && filteredUser.length > 1) {
+    if (!isAdmin && filteredUser && filteredUser.length > 0) {
       let clients = [...new Set(filteredUser.map((user) => user.projectId))];
-      clients = allClients.filter((client) => clients.includes(client.id));      
+      clients = allClients.filter((client) => clients.includes(client.id));
       setClients(clients);
     } else if (isAdmin) {
       allClients && allClients.length > 0 && setClients(allClients);

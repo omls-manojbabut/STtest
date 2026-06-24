@@ -1,133 +1,131 @@
 // src/App.js
-import React, { useState, useEffect, useCallback} from 'react';
-import EmployeeModal from '../components/EmployeeModal';
-import { deleteEmployees, getClients, getEmployees } from '../services/API';
-import EmployeeTable from '../components/EmployeeTable';
+import React, { useState, useEffect, useCallback, useMemo, lazy, Suspense} from 'react';
+import { deleteEmployees } from '../services/API';
 import { useGlobalData } from '../services/GlobalContext';
+import Skeleton from '../components/Skeleton';
+
+const EmployeeTable = lazy(() => import('../components/EmployeeTable'))
+const EmployeeModal = lazy(() => import('../components/EmployeeModal'))
 
 
 function EmployeeTracker() {
   const [modalIsOpen, setModalIsOpen] = useState(false);
   const [employees, setEmployees] = useState([]);
-  const [allEmployees, setAllEmployees] = useState([]);
-   const [clients, setClients] = useState([]);
-   const [searchTerm, setSearchTerm] = useState("");
-   const [selectedEmployeeIds, setSelectedEmployeeIds] = useState([]);
-   const [isAdminOrManager, setIsAdminOrManager] = useState(false);
-    const {  isAdmin, isManager, currentClientId } = useGlobalData();
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedEmployeeIds, setSelectedEmployeeIds] = useState([]);
+  const { currentClientId, fetchEmployees, isAdminOrManager, allClients } = useGlobalData();
 
-  const fetchEmployees = useCallback(async () => {
+  const loadEmployees = useCallback(async () => {
     try {
-      let employeeList = await getEmployees();
-      if(isAdmin || isManager){
-        setIsAdminOrManager(true)
-      }
-      if(employeeList){
-        employeeList = employeeList.filter((employee) => employee.projectId.toString() === currentClientId.toString())
-      }
-      setEmployees(employeeList);
-      setAllEmployees(employeeList);
+      const  employeeList = await fetchEmployees() || [];
+      const filterEmpList = employeeList?.filter((employee) => employee.projectId.toString() === currentClientId?.toString()) || []
+      
+      setEmployees(filterEmpList);
     } catch (error) {
       console.error('Error fetching employees:', error);
     }
-  },[currentClientId, isAdmin, isManager]);
+  },[currentClientId, fetchEmployees]);
 
-  useEffect(() => {    
-     async function fetchClients() {
-      const fetchedClients = await getClients();
-      setClients(fetchedClients);
-      fetchEmployees();
-    }
-    fetchClients();
-  }, [fetchEmployees]);
+  useEffect(() => {
+      loadEmployees();
+  }, [loadEmployees]);
 
-  const handleEmployeeSave = () => {
-    fetchEmployees(); // Refresh table data
+  const handleEmployeeSave = async() => {
+    await loadEmployees(); // Refresh table data
     setModalIsOpen(false); // Close modal after saving
   };
 
-  const handleSearch = (e) => {
-    const term = e.target.value
-    setSearchTerm(term);
-    if (term.trim() === "") {
-      setEmployees(allEmployees);
-    } else {
-      const filtered = allEmployees.filter(emp =>
-        Object.values(emp)
-          .some(value => String(value).toLocaleLowerCase().includes(term.toLocaleLowerCase()))
-      );
-      
-      setEmployees(filtered);
-    }
-  };
-
   const handleDeleteEmp = async() => {
-    if(!selectedEmployeeIds || selectedEmployeeIds.length === 0)return;
+    if(!selectedEmployeeIds?.length)return;
     await deleteEmployees(selectedEmployeeIds);
     setSelectedEmployeeIds([]);
-    await fetchEmployees()
+    await loadEmployees()
   }
 
   const handleCloseModal = async() =>{
-    await fetchEmployees()
-   setModalIsOpen(false)
+    await loadEmployees()
+    setModalIsOpen(false)
   }
 
+  const filteredEmployees = useMemo(() => {
+    if (!searchTerm.trim()) return employees;
+
+    const lower = searchTerm.toLowerCase();
+
+    return employees.filter(emp =>
+      Object.values(emp).some(value =>
+        String(value).toLowerCase().includes(lower)
+      )
+    );
+  }, [employees, searchTerm]);
+
   return (
-        <div>            
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '16px 0' }}>              
-              <input
-                type="text"
-                placeholder="Search employees..."
-                 className="form-control"
-                value={searchTerm}
-                onChange={handleSearch}
-                style={{ flex: 1, marginRight: '16px', maxWidth: '300px', paddingRight: '30px' }}
-                />
-                {searchTerm && (
-                  <span
-                    onClick={() => {setSearchTerm('');fetchEmployees()}}
-                    style={{
-                      position: 'relative',
-                      right: '40px',
-                      cursor: 'pointer',
-                      color: '#aaa',
-                      fontWeight: 'bold',
-                      fontSize: '20px',
-                      zIndex: 2,
-                      userSelect: 'none'
-                    }}
-                    aria-label="Clear search"
-                    tabIndex={0}
-                    role="button"
-                    onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && setSearchTerm('')}
-                  >
-                    ×
-                  </span>
-                )}
-              {
-                isAdminOrManager ? 
-              <button className="btn btn-success" onClick={() => setModalIsOpen(true)}>Add Employee</button> : null
-              }
-              {
-                isAdminOrManager ? 
-              <button className="btn btn-danger" style={{ marginLeft: 'auto'}} onClick={handleDeleteEmp}>
-                Delete {selectedEmployeeIds.length ?'('+ selectedEmployeeIds.length + ')' : ''}
-              </button> : null
-              }
+        <div className="page-shell">
+            <div className="page-toolbar flex-column">
+
+              <div className="d-flex justify-content-between align-items-center mb-3 w-100">
+                <input
+                  type="text"
+                  placeholder="Search employees/roles..."
+                  className="form-control toolbar-search"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  style={{ flex: 1, marginRight: '16px', maxWidth: '300px', paddingRight: '30px' }}
+                  />
+                  {searchTerm && (
+                    <span
+                      onClick={() => setSearchTerm('')}
+                      style={{
+                        position: 'relative',
+                        right: '40px',
+                        cursor: 'pointer',
+                        color: '#aaa',
+                        fontWeight: 'bold',
+                        fontSize: '20px',
+                        zIndex: 2,
+                        userSelect: 'none'
+                      }}
+                      aria-label="Clear search"
+                      tabIndex={0}
+                      role="button"
+                      onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && setSearchTerm('')}
+                    >
+                      ×
+                    </span>
+                  )}
+                <div className="toolbar-actions">
+                {
+                  isAdminOrManager ? 
+                  <>
+                    <button className="btn btn-success" onClick={() => setModalIsOpen(true)}>Add Employee</button>
+                    <button className="btn btn-danger" style={{ marginLeft: 'auto'}} onClick={handleDeleteEmp}>
+                      Delete {selectedEmployeeIds.length ?'('+ selectedEmployeeIds.length + ')' : ''}
+                    </button> 
+                  </>
+                  : null
+                }
+              </div>
             </div>
-            <EmployeeTable data={employees} clients={clients} 
-            refreshData={fetchEmployees} 
-            selectedEmployeeIds={selectedEmployeeIds} 
-            setSelectedEmployeeIds={setSelectedEmployeeIds} />
-            {modalIsOpen && (
-                <EmployeeModal
-                    show={modalIsOpen}
-                    onClose={handleCloseModal}
-                    onSave={handleEmployeeSave}
-                    clients={clients}
-                />
-            )}
+            
+            <div className='w-100'>
+              <Suspense fallback={<Skeleton />}>
+                <EmployeeTable 
+                  data={filteredEmployees}
+                  clients={allClients} 
+                  refreshData={loadEmployees} 
+                  selectedEmployeeIds={selectedEmployeeIds} 
+                  setSelectedEmployeeIds={setSelectedEmployeeIds} />
+              </Suspense>
+            </div>
+            <Suspense fallback={'Loading...'}>
+            <EmployeeModal
+                show={modalIsOpen}
+                onClose={handleCloseModal}
+                onSave={handleEmployeeSave}
+                clients={allClients}
+            />
+            </Suspense>
+          </div>
         </div>
     );
 }

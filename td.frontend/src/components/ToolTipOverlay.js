@@ -18,7 +18,7 @@ function ToolTipOverlay({ initials}) {
       delay={{ show: 250, hide: 400 }}
       overlay={renderTooltip}
     >
-      <Button variant="success" style={{fontWeight:'bold'}}>{initials}</Button>
+      <Button variant="link" className="profile-button">{initials}</Button>
     </OverlayTrigger>
   );
 }
