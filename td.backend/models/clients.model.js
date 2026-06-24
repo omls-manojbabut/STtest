@@ -19,6 +19,11 @@ export default (sequelize, DataTypes) =>{
       defaultValue: false,
       allowNull: false
     },
+    toSkipClientCases:{
+      type: DataTypes.BOOLEAN,
+      defaultValue: false,
+      allowNull: false
+    },
     createdOn: {
       type: DataTypes.DATE,
       defaultValue: null,

@@ -1,97 +1,88 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { getClients, getEmployees } from './API';
 
 export const GlobalContext = createContext();
 
 export const GlobalProvider = ({ children }) => {
   const [users, setUsers] = useState([]);
-  // const [user, setUser] = useState([]);
   const [allClients, setAllClients] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [isManager, setIsManager] = useState(false);
-  const [isUser, setIsUser] = useState(false);
-  const [allowFetchMails, setAllowFetchMails] = useState(false);
-  const [isAdminOrManager, setIsAdminOrManager] = useState(false);
- 
-  const loggedUserName = localStorage.getItem('userName');
-  const loggedUserMail = localStorage.getItem('userEmail');
+  const loggedUserName = useMemo(() => localStorage.getItem('userName'), []);
+  const loggedUserMail = useMemo(() => localStorage.getItem('userEmail'), []);
+  const storedClientId = useMemo(() => localStorage.getItem('currentClient'), []);
 
-  const fetchEmployees = async () => {
+  const fetchEmployees = useCallback( async() => { 
     const empData = await getEmployees();
     setUsers(empData);
-    return empData;
-  }
+    return empData || [];    
+  },[])
 
   useEffect(() => {
     const fetchData = async () => {
-      const empData = await fetchEmployees();
-      const clientData = await getClients();
-      setUsers(empData);
-      setAllClients(clientData);
-      const clientId = localStorage.getItem("currentClient") ? localStorage.getItem("currentClient") : empData?.find((user) => user.username === loggedUserName)?.projectId;
-      if(empData && empData.length > 0){
-        const userDetailes = empData?.find((item) => item.username === loggedUserName && item.projectId?.toString() === clientId.toString());
-          if(userDetailes){
-            if(userDetailes?.permission?.trim() === "Admin"){
-              setIsAdmin(true)
-            }
-            if(userDetailes.permission.trim() === "Manager"){
-              setIsManager(true)
-            }
-            if(userDetailes.permission.trim() === "User" ){
-              setIsUser(true)
-            }
-            if(userDetailes?.permission?.trim() === "Admin" || userDetailes?.permission?.trim() === "Manager"){
-              setIsAdminOrManager(true)
-            }
-          }
-          if(userDetailes?.email?.trim() === 'non-xml.cipla@orcimedlifesciences.com'){
-            setAllowFetchMails(true)
-          }
+      try {        
+        const [empData, clientData] = await Promise.all([
+          getEmployees(),
+          getClients()
+        ]);
+        setUsers(empData)
+        setAllClients(clientData || []);
+      } catch (error) {
+        console.error("Global fetch error:", error);
       }
-      setLoading(false);
     };
 
-    fetchData();
-  }, [loggedUserName]);
-
-  useEffect(() => {
-    const fetchData = async () => {
-      await fetchEmployees();
-    };
     fetchData();
   }, []);
 
-  const user = localStorage.getItem("currentClient") ? 
-    users?.find((user) => user.username === loggedUserName && user.projectId?.toString() === localStorage.getItem("currentClient")) 
-    : users?.find((user) => user.username === loggedUserName);
+  const user = useMemo(() => {
+    if(!users.length || !loggedUserName) return null;
+
+    return storedClientId
+      ? users.find((user) => user.username === loggedUserName && user.projectId?.toString() === storedClientId) 
+      : users.find((user) => user.username === loggedUserName)
+  }, [loggedUserName, storedClientId, users])
   
-  const currentClientId = localStorage.getItem("currentClient") ? localStorage.getItem("currentClient") : user ? user.projectId : '';
-  const isCipla = currentClientId && allClients && allClients.length ? allClients.find((client) => client.id.toString() === currentClientId.toString())?.name?.toLowerCase() === "cipla" : false;
+  const currentClientId = useMemo(() => {
+    if(storedClientId) return storedClientId;
+    
+    return user?.projectId || ''
+  },[storedClientId, user])
 
-  const hasTriageFeature = currentClientId ? allClients?.find((client) => client.id.toString() === currentClientId.toString())?.showTriage : false;
+   const clientMap = useMemo(() => {
+    const map = new Map();
+    allClients.forEach((c) => map.set(c.id.toString(), c));
+    return map;
+  }, [allClients]);
 
-  const hasBookInFeature = currentClientId ? allClients?.find((client) => client.id.toString() === currentClientId.toString())?.showBookIn : false;
+  const currentClient = clientMap.get(currentClientId?.toString());
 
-  const value = {
+  const hasTriageFeature = currentClient?.showTriage || false;
+  const hasBookInFeature = currentClient?.showBookIn || false;
+  const toSkipClientCases = currentClient?.toSkipClientCases || false;
+
+  const roles = useMemo(() => {
+    const permission = user?.permission?.trim();
+
+    return {
+      isAdmin: permission === "Admin",
+      isManager: permission === "Manager",
+      isUser: permission === "User",
+      isAdminOrManager: ["Admin", "Manager"].includes(permission)
+    };
+  }, [user]);
+
+  const value = useMemo(() => ({
     loggedUserName,
     loggedUserMail,
     users,
     allClients,
     user,
-    isAdmin,
-    isManager,
-    isUser,
     currentClientId,
-    loading,
-    isCipla,
-    allowFetchMails,
     fetchEmployees,
-    isAdminOrManager,
     hasBookInFeature,
-    hasTriageFeature
-  };
+    hasTriageFeature,
+    toSkipClientCases,
+    ...roles
+  }), [allClients, currentClientId, fetchEmployees, hasBookInFeature, hasTriageFeature, toSkipClientCases, loggedUserMail, loggedUserName, roles, user, users]);
 
   return (
     <GlobalContext.Provider value={value}>

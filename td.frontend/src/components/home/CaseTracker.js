@@ -31,7 +31,7 @@ const CaseTracker = ({data, title,refreshData}) => {
           ))}
         </tbody>
         <tfoot>
-          <tr style={{ backgroundColor: "#f2f2f2", fontWeight: "bold" }}>
+          <tr>
             <td >Total</td>
             <td >{totalAssigned}</td>
             <td >{totalInProgress} </td>

@@ -1,22 +1,31 @@
-import React from 'react';
-import BootstrapTable from 'react-bootstrap-table-next';
-import 'bootstrap/dist/css/bootstrap.min.css';
-import 'react-bootstrap-table-next/dist/react-bootstrap-table2.min.css';
+import React, { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 import { Type } from 'react-bootstrap-table2-editor';
-import cellEditFactory from 'react-bootstrap-table2-editor';
 import { updateEmployee } from '../services/API';
 import { useGlobalData } from '../services/GlobalContext';
 import { CV } from '../commonVariables/Variables';
+import Skeleton from './Skeleton';
+
+const AgGridTrackTable = lazy(() => import('./AgGridTrackTable'));
 
 const EmployeeTable = (props) => {
-  const { data, clients } = props;
-  const { isManager, isAdmin,isCipla, hasTriageFeature } = useGlobalData();
-  const isEditable = (cell,  row) => {
-      const editable = (isManager|| isAdmin) ? true : false
+  const { data, clients, refreshData, selectedEmployeeIds, setSelectedEmployeeIds } = props;
+  const {isAdminOrManager, hasBookInFeature, hasTriageFeature } = useGlobalData();
+  const [filters, setFilters] = useState({});
+  const [page, setPage] = useState(1);
+  const [sizePerPage, setSizePerPage] = useState(25);
+  const [filterClearVersion] = useState(0);
+
+
+  const columns = useMemo(() => {
+    const isEditable = (cell,  row) => {
+      const editable = isAdminOrManager ? true : false
       return editable
     }
 
-  const columns = [
+    const targetFormatter = (cell, row) => {
+      return cell === null || cell === '' ? '-' : cell
+    }
+  return [
     {
       dataField: 'username',
       text: 'Name',
@@ -30,14 +39,14 @@ const EmployeeTable = (props) => {
       editable: isEditable,
       editor : {
         type: Type.SELECT,
-        options: isCipla ? CV.rolesOptionsCipla : CV.rolesOptions,
+        options: hasBookInFeature ? CV.rolesOptionsCipla : CV.rolesOptions,
       },
     },
     {
       dataField: 'projectId',
       text: 'Client',
       width: 150,
-      editable: isEditable,
+      editable: false,
       editor: {
         type: Type.SELECT,
         options: clients?.map((client) => ({
@@ -57,7 +66,7 @@ const EmployeeTable = (props) => {
       dataField: 'onLeave',
       text: 'On Leave',
       width: 150,
-      editable: true,
+      editable: isEditable,
       editor: {
         type: Type.SELECT,
         options: [
@@ -70,10 +79,20 @@ const EmployeeTable = (props) => {
       }
     },
     {
-      dataField: 'assignTriage',
-      text: 'Assign Triage',
+      dataField: 'target',
+      text: 'Target',
       width: 150,
-      editable: true,
+      editable: isEditable,
+      editor: {
+        type: Type.TEXT,
+      },
+      formatter: targetFormatter
+    },
+    {
+      dataField: 'assignTriage',
+      text: hasBookInFeature && hasTriageFeature ? 'Assgin Review' : 'Assign Triage',
+      width: 150,
+      editable: isEditable,
       hidden: !hasTriageFeature,
       editor: {
         type: Type.SELECT,
@@ -86,11 +105,22 @@ const EmployeeTable = (props) => {
         return row.assignTriage === 'false' ? 'No' : row.assignTriage ? "Yes" : "No";
       }
     },
-    ...(isAdmin || isManager ? [{
+    {
+      dataField: 'triageTarget',
+      text: hasBookInFeature && hasTriageFeature ? 'Review Target' : 'Triage Target',
+      width: 150,
+      hidden: !hasTriageFeature,
+      editable: isEditable,
+      editor: {
+        type: Type.TEXT,
+      },
+      formatter: targetFormatter
+    },
+    ...(isAdminOrManager ? [{
       dataField: 'permission',
       text: 'Permission',
       width: 150,
-      editable: true,
+      editable: isEditable,
       editor: {
         type: Type.SELECT,
         options: [
@@ -100,82 +130,76 @@ const EmployeeTable = (props) => {
         ]
       }     
     }] : [])   
-  ];
+  ]}, [clients, hasBookInFeature, hasTriageFeature, isAdminOrManager]);
 
-   const selectRowConfig = {
-    mode: 'checkbox',
-    classes: 'selected-row',
-    style: { backgroundColor: '#c8e6c9' },
-    selected: props.selectedEmployeeIds || [],
-    onSelect: (row, isSelect, rowIndex, e) => {
-      if (isSelect) {
-        props.setSelectedEmployeeIds((prevSelected) => {
-          if (!prevSelected.includes(row.id)) {
-            return [...prevSelected, row.id];
-          }
-          return prevSelected;
-        });
-      } else {
-        props.setSelectedEmployeeIds((prevSelected) => {
-          return prevSelected.filter((item) => item !== row.id);
-        });
-      }
-    },
-    onSelectAll: (isSelect, rows, e) => {
-      if (isSelect) {
-        const allIds = rows.map(row => row.id);
-        props.setSelectedEmployeeIds(allIds);
-      } else {
-        props.setSelectedEmployeeIds([]);
-      }
+  const filteredData = useMemo(() => (
+    data.filter((row) => columns.every((col) => {
+      const filter = filters[col.dataField];
+      const filterValue = `${filter?.filterVal ?? ''}`.toLowerCase();
+      if (!filterValue) return true;
+
+      const formattedValue = typeof col.formatter === 'function'
+        ? col.formatter(row[col.dataField], row)
+        : row[col.dataField];
+
+      return `${formattedValue ?? ''}`.toLowerCase().includes(filterValue);
+    }))
+  ), [columns, data, filters]);
+
+  const currentRows = useMemo(() => {
+    const start = (page - 1) * sizePerPage;
+    return filteredData.slice(start, start + sizePerPage);
+  }, [filteredData, page, sizePerPage]);
+
+  const handleTableChange = useCallback((type, tableState = {}) => {
+    const {
+      filters: nextFilters = {},
+      page: nextPage = 1,
+      sizePerPage: nextSizePerPage = sizePerPage,
+    } = tableState || {};
+
+    setFilters(nextFilters);
+    setPage(nextPage);
+    setSizePerPage(nextSizePerPage);
+  }, [sizePerPage]);
+
+  const handleSaveCellChange = useCallback(async ({ oldValue: oldValueIn, newValue: newValueIn, data: row, colDef, node }) => {
+    const column = colDef?.context?.sourceColumn;
+    if (!column || !row) return;
+
+    const isPrimitive = (value) => typeof value === 'boolean' || typeof value === 'number';
+    const oldValue = isPrimitive(oldValueIn) ? oldValueIn : oldValueIn?.trim?.() || null;
+    let newValue = isPrimitive(newValueIn) ? newValueIn : newValueIn?.trim?.() || null;
+
+    if (newValue === 'true' || newValue === 'false') {
+      newValue = newValue === 'true';
     }
-  };
+
+    if (oldValue === newValue) return;
+
+    const updatedEmployee = { ...row, [column.dataField]: newValue };
+    node?.setData?.(updatedEmployee);
+    await updateEmployee(updatedEmployee);
+    await refreshData();
+  }, [refreshData]);
 
   return (
-    <div className="mt-4 text-center">
-      <BootstrapTable
-        keyField="id"
-        data={data}
-        columns={columns.map(col => ({
-          ...col,
-          headerAlign: col.dataField === 'id' ? 'center' : 'left',
-          align: col.dataField === 'id' ? 'center' : 'left'
-        }))}
-        bootstrap4
-        striped
-        hover
-        condensed
-        selectRow={selectRowConfig}
-        cellEdit={cellEditFactory({
-          mode: 'click',
-          blurToSave: true,
-          beforeSaveCell: async(
-            oldValueIn,
-            newValueIn,
-            row,
-            column,
-            done
-          ) => {
-            const oldValue = oldValueIn;
-            const newValue = newValueIn;
-            if (oldValue === newValue) {
-              done(true); // No change, allow saving
-              return;
-            }
-            let updatedEmp = row;
-            
-            if(newValue === 'true' || newValue === 'false'){
-              updatedEmp[column.dataField] = newValue === 'true' ? true : false;
-            }            
-            updatedEmp[column.dataField] = newValue;
-            if (newValue !== oldValue) {
-             await updateEmployee(updatedEmp)
-            }
-            done(true);
-          },
-        })}
+    <Suspense fallback={<Skeleton />}>
+      <AgGridTrackTable
+        data={currentRows}
+        cols={columns}
+        selectedCaseIds={selectedEmployeeIds}
+        setSelectedCaseIds={setSelectedEmployeeIds}
+        setData={() => {}}
+        hideFilters={false}
+        onTableChange={handleTableChange}
+        totalCount={filteredData.length}
+        page={page}
+        sizePerPage={sizePerPage}
+        filterClearVersion={filterClearVersion}
+        onSaveCellChange={handleSaveCellChange}
       />
-    </div>
+    </Suspense>
   );
 };
 

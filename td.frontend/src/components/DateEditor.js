@@ -1,22 +1,27 @@
-import React, { forwardRef, useImperativeHandle, useRef } from "react";
+import { forwardRef, useImperativeHandle, useState } from "react";
 import { formattedIST } from "../Utility";
 
 const DateEditor = forwardRef((editorProps, ref)=> {
   const { value, onUpdate, ...rest } = editorProps
-  const inputRef = useRef(null);
+  const [date, setDate] = useState(value ? value.split('T')[0] : '')
    
   useImperativeHandle(ref, () => ({
-    getValue: () => inputRef.current.value
+    getValue: () => date
   }));
-  let date = value ? value.split('T')[0] : ''  
+
+  const handleChange = (e) => {
+    const newValue = e.target.value
+    setDate(newValue)
+    if(newValue && typeof onUpdate === 'function') onUpdate(formattedIST(newValue)) 
+  }
+
   return (
     <input
-    {...rest}
-    key='date'
+      {...rest}
+      key='date'
       type="date"
-      ref={inputRef}
-      defaultValue={date || ""}
-      onChange={(e) => onUpdate && onUpdate(formattedIST(inputRef.current.value))}
+      defaultValue={date}
+      onChange={handleChange}
       style={{ width: "100%" }}
     />
   );
