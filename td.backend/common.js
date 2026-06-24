@@ -14,7 +14,6 @@ export const fetchOneClient = async(name) => {
   const clients = await Clients.findOne({where:{name : name}});
   return clients.dataValues
 }
-
 export const fetchAvailableEmployees = async (project_id) =>{
   const employees = await Employees.findAll({
     where: {projectId: project_id, level: 'Book In/Non-XML', onLeave: false}

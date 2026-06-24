@@ -79,6 +79,6 @@ jobs:
         uses: azure/webapps-deploy@v3
         with:
           app-name: STtest-Frontend-Webapp
-          slot-name: staging
+          slot-name: Production
           publish-profile: ${{ secrets.AZUREAPPSERVICE_PUBLISHPROFILE_A2F93C44854B45E29CE6EE0501CB2E05 }}
           package: td.frontend/build
