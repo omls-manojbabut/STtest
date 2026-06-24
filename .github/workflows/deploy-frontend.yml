@@ -5,39 +5,99 @@ on:
     branches: [main]
     paths:
       - "td.frontend/**"
+      - ".github/workflows/deploy-frontend.yml"
   workflow_dispatch:
 
 concurrency:
   group: deploy-frontend-production
   cancel-in-progress: false
 
+env:
+  AZURE_RESOURCE_GROUP: STtest
+  AZURE_FRONTEND_APP_NAME: PUT_YOUR_FRONTEND_APP_SERVICE_NAME_HERE
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
     environment: production
+
     steps:
-      - name: Deploy frontend over SSH
-        uses: appleboy/ssh-action@v1.2.2
-        env:
-          REACT_APP_SERVER_API: ${{ secrets.REACT_APP_SERVER_API }}
-          REACT_APP_AZURE_CLIENT_ID: ${{ secrets.REACT_APP_AZURE_CLIENT_ID }}
-          REACT_APP_AZURE_TENANT_ID: ${{ secrets.REACT_APP_AZURE_TENANT_ID }}
-          REACT_APP_WEB_APP_URL: ${{ secrets.REACT_APP_WEB_APP_URL }}
+      - name: Login to Azure
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Fetch frontend env from Azure App Service
+        shell: bash
+        run: |
+          set -eu
+
+          echo "Fetching frontend app settings from Azure..."
+
+          az webapp config appsettings list \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --name "$AZURE_FRONTEND_APP_NAME" \
+            -o json > frontend-settings.json
+
+          get_setting() {
+            jq -r --arg key "$1" '.[] | select(.name == $key) | .value // empty' frontend-settings.json
+          }
+
+          REACT_APP_SERVER_API="$(get_setting REACT_APP_SERVER_API)"
+          REACT_APP_WEB_APP_URL="$(get_setting REACT_APP_WEB_APP_URL)"
+          NODE_APP_AZURE_CLIENT_ID="$(get_setting NODE_APP_AZURE_CLIENT_ID)"
+          NODE_APP_AZURE_TENANT_ID="$(get_setting NODE_APP_AZURE_TENANT_ID)"
+
+          {
+            printf 'REACT_APP_SERVER_API=%s\n' "$REACT_APP_SERVER_API"
+            printf 'REACT_APP_WEB_APP_URL=%s\n' "$REACT_APP_WEB_APP_URL"
+            printf 'REACT_APP_AZURE_CLIENT_ID=%s\n' "$NODE_APP_AZURE_CLIENT_ID"
+            printf 'REACT_APP_AZURE_TENANT_ID=%s\n' "$NODE_APP_AZURE_TENANT_ID"
+          } > .env.production
+
+          echo "Frontend .env.production created."
+
+      - name: Copy frontend env to VM
+        uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.FRONTEND_VM_HOST }}
           username: ${{ secrets.FRONTEND_VM_USER }}
           key: ${{ secrets.FRONTEND_VM_SSH_KEY }}
-          envs: REACT_APP_SERVER_API,REACT_APP_AZURE_CLIENT_ID,REACT_APP_AZURE_TENANT_ID,REACT_APP_WEB_APP_URL
+          source: ".env.production"
+          target: "/home/${{ secrets.FRONTEND_VM_USER }}/STtest/td.frontend"
+
+      - name: Deploy frontend over SSH
+        uses: appleboy/ssh-action@v1.2.2
+        with:
+          host: ${{ secrets.FRONTEND_VM_HOST }}
+          username: ${{ secrets.FRONTEND_VM_USER }}
+          key: ${{ secrets.FRONTEND_VM_SSH_KEY }}
           command_timeout: 20m
           script: |
             set -eu
+
+            echo "Starting frontend deployment..."
+
             REPO_DIR="$HOME/STtest"
+
+            if [ ! -d "$REPO_DIR" ]; then
+              echo "Repo directory not found: $REPO_DIR"
+              exit 1
+            fi
+
             cd "$REPO_DIR"
+
             git fetch origin main
             git checkout main
             git pull --ff-only origin main
 
             cd td.frontend
+
+            if [ ! -f ".env.production" ]; then
+              echo ".env.production not found"
+              exit 1
+            fi
+
             npm ci --legacy-peer-deps
             npm run build
 
@@ -46,11 +106,15 @@ jobs:
             elif [ -d dist ]; then
               OUTPUT_DIR=dist
             else
-              echo "No frontend build output (build/ or dist/) was found." >&2
+              echo "No frontend build output found. Expected build/ or dist/"
               exit 1
             fi
 
             sudo mkdir -p /var/www/safetrack
-            sudo rsync -a --delete "$OUTPUT_DIR/" /var/www/safetrack/
+            sudo rm -rf /var/www/safetrack/*
+            sudo cp -r "$OUTPUT_DIR"/* /var/www/safetrack/
+
             sudo nginx -t
             sudo systemctl reload nginx
+
+            echo "Frontend deployment completed successfully."
