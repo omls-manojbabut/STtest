@@ -414,7 +414,10 @@ const DateFloatingFilter = forwardRef((props, ref) => {
 
 const MultiSelectFloatingFilter = forwardRef((props, ref) => {
   const field = props.column?.getColId?.() || props.colDef?.field;
-  const options = props.filterOptions || props.colDef?.filterOptionsList || props.colDef?.context?.filterOptions || [];
+  const options = useMemo(
+    () => props.filterOptions || props.colDef?.filterOptionsList || props.colDef?.context?.filterOptions || [],
+    [props.filterOptions, props.colDef?.filterOptionsList, props.colDef?.context?.filterOptions]
+  );
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState(props.context?.customFilterValues?.[field] || []);
