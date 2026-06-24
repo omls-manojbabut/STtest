@@ -2,7 +2,6 @@ import dB from "./models/index.js";
 const Cases = dB.cases;
 const Clients = dB.clients;
 const Employees = dB.employeeTracker
-
 export const formattedIST = (value) => {
   const date = value ? new Date(value) : new Date();
   const istDate = new Date(date.getTime() + (5.5 * 60 * 60 * 1000)); // UTC + 5:30
