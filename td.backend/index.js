@@ -31,6 +31,6 @@ dB.sequelize.sync().then(async () => {
   await dB.ensureImportLogSchema();
   console.log(process.env.NODE_APP_AZURE_MYSQL_DATABASE?.toLocaleUpperCase() + ": Database synced✅ (tables created if not existing)");
   startScheduler()
-  const PORT = process.env.NODE_APP_PORT || 5000;
+  const PORT = process.env.PORT || 5000;
   app.listen(PORT, () => console.log(`🚀 Server running at http://localhost:${PORT}`));
 });

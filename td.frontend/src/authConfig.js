@@ -2,7 +2,7 @@ const uri = process.env.REACT_APP_WEB_APP_URL
 export const msalConfig = {
   auth: {
     clientId: process.env.REACT_APP_AZURE_CLIENT_ID,
-    authority: `https://login.microsoftonline.com/ ${process.env.REACT_APP_AZURE_TENANT_ID}`,//  organizations`,// Or use 'common' for multi-tenant // ${process.env.REACT_APP_AZURE_TENANT_ID}
+    authority: `https://login.microsoftonline.com/${process.env.REACT_APP_AZURE_TENANT_ID}`, // Or use 'common' for multi-tenant
     redirectUri: uri || "http://localhost:3001", // Match this with Azure portal setting
     postLogoutRedirectUri: uri || "http://localhost:3001"
   },

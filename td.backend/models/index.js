@@ -1,5 +1,5 @@
 import { Sequelize, DataTypes } from 'sequelize';
-import { DB, USER, PASSWORD, HOST, PORT, dialect as _dialect, pool as _pool } from "../config/db.config.js";
+import { DB, USER, PASSWORD, HOST, dialect as _dialect, pool as _pool } from "../config/db.config.js";
 import clientsModel from './clients.model.js';
 import employeeModel from './employee.model.js';
 import casesModel from './cases.model.js';
@@ -12,14 +12,13 @@ dotenv.config();
 
 const sequelize = new Sequelize(DB, USER, PASSWORD,  {
   host: HOST,
-  port: PORT,
   dialect: _dialect,
   logging: false,
   pool: _pool,
   dialectOptions: {
   ssl: {
     require: true,
-    rejectUnauthorized: false
+    rejectUnauthorized: true
   }
 }
 });
