@@ -1,0 +1,42 @@
+name: Deploy backend to Azure VM
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "td.backend/**"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-backend-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Deploy backend over SSH
+        uses: appleboy/ssh-action@v1.2.2
+        with:
+          host: ${{ secrets.BACKEND_VM_HOST }}
+          username: ${{ secrets.BACKEND_VM_USER }}
+          key: ${{ secrets.BACKEND_VM_SSH_KEY }}
+          command_timeout: 15m
+          script: |
+            set -eu
+            REPO_DIR="$HOME/STtest"
+            cd "$REPO_DIR"
+            git fetch origin main
+            git checkout main
+            git pull --ff-only origin main
+
+            cd td.backend
+            npm ci --omit=dev
+
+            if pm2 describe safetrack-backend >/dev/null 2>&1; then
+              pm2 restart safetrack-backend --update-env
+            else
+              pm2 start npm --name safetrack-backend -- run start:prod
+            fi
+            pm2 save

@@ -1,0 +1,56 @@
+name: Deploy frontend to Azure VM
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "td.frontend/**"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-frontend-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Deploy frontend over SSH
+        uses: appleboy/ssh-action@v1.2.2
+        env:
+          REACT_APP_SERVER_API: ${{ secrets.REACT_APP_SERVER_API }}
+          REACT_APP_AZURE_CLIENT_ID: ${{ secrets.REACT_APP_AZURE_CLIENT_ID }}
+          REACT_APP_AZURE_TENANT_ID: ${{ secrets.REACT_APP_AZURE_TENANT_ID }}
+          REACT_APP_WEB_APP_URL: ${{ secrets.REACT_APP_WEB_APP_URL }}
+        with:
+          host: ${{ secrets.FRONTEND_VM_HOST }}
+          username: ${{ secrets.FRONTEND_VM_USER }}
+          key: ${{ secrets.FRONTEND_VM_SSH_KEY }}
+          envs: REACT_APP_SERVER_API,REACT_APP_AZURE_CLIENT_ID,REACT_APP_AZURE_TENANT_ID,REACT_APP_WEB_APP_URL
+          command_timeout: 20m
+          script: |
+            set -eu
+            REPO_DIR="$HOME/STtest"
+            cd "$REPO_DIR"
+            git fetch origin main
+            git checkout main
+            git pull --ff-only origin main
+
+            cd td.frontend
+            npm ci --legacy-peer-deps
+            npm run build
+
+            if [ -d build ]; then
+              OUTPUT_DIR=build
+            elif [ -d dist ]; then
+              OUTPUT_DIR=dist
+            else
+              echo "No frontend build output (build/ or dist/) was found." >&2
+              exit 1
+            fi
+
+            sudo mkdir -p /var/www/safetrack
+            sudo rsync -a --delete "$OUTPUT_DIR/" /var/www/safetrack/
+            sudo nginx -t
+            sudo systemctl reload nginx
