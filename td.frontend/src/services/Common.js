@@ -1,4 +1,5 @@
 import { formattedIST, parseExcelDate } from "../Utility";
+import { toast } from 'react-toastify';
 import { fetchBookInCases, getEmployees } from "./API";
 import { getUserName } from "./FetchUsersByGraphApi";
 
@@ -178,15 +179,15 @@ export const bookInCaseAllocation = (newBookInCases, existingAllCases, assignees
     const clientAssignees = assignees.filter((item) => item.projectId?.toString() === clientId.toString() && !item.onLeave);
     if(!clientAssignees || clientAssignees.length === 0) {
       console.error("No assignees found for the client to assign cases", clientId)
-      alert('No assignees found for the client to assign cases.')
+      toast.error('No assignees found for the client to assign cases.')
       return [];
     }
 
   const [, , , , bookInAvailable] = userAssignedCasesCount(clientAssignees, existingAllCases,60);
-    
+
   if(!bookInAvailable || bookInAvailable.length === 0) {
     console.error("No assignees found for the client to assign cases", clientId)
-    alert('No available assignees found for the client to assign cases.')
+    toast.error('No available assignees found for the client to assign cases.')
     return [];
   }
   const bookInAssignedCases = assignBookInCases(newBookInCases, bookInAvailable, 60)
@@ -199,7 +200,7 @@ export const assignNonXmlCases = async(fetched_non_xmlCases, clientId, non_xml) 
   
   if(clientAssignees && clientAssignees.length===0){
     console.error("No assignees found for the client to assign cases", clientId)
-    alert('No assignees found for the client to assign cases.')
+    toast.error('No assignees found for the client to assign cases.')
     return [];
   }
   const existingBookInCases = await fetchBookInCases(clientId, non_xml);
@@ -207,7 +208,7 @@ export const assignNonXmlCases = async(fetched_non_xmlCases, clientId, non_xml) 
 
   if(!bookInAvailable || bookInAvailable.length === 0) {
     console.error("No assignees found for the client to assign cases", clientId)
-    alert('No available assignees found for the client to assign cases.')
+    toast.error('No available assignees found for the client to assign cases.')
     return [];
   }
   let newCases = fetched_non_xmlCases;

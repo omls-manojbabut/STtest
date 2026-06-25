@@ -1,4 +1,5 @@
-import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react'//TODO: Refractor the code
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { toast } from 'react-toastify';
 import Skeleton from '../components/Skeleton'
 import { useGlobalData } from '../services/GlobalContext';
 import { createNewCases, deleteCases, fetchAllAssignedCases, fetchAllTraigeCases, fetchFilteredCases } from '../services/API';
@@ -153,7 +154,7 @@ const TriageCases = ({triageTab = false}) => {
         setAddCaseModal(false)
       }
     }else{
-      alert('Case Number is required to create a new case.')
+      toast.warn('Case Number is required to create a new case.')
     }
   }
 

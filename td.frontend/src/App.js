@@ -3,6 +3,7 @@ import React, { lazy, Suspense } from 'react';
 import { AuthenticatedTemplate, UnauthenticatedTemplate} from '@azure/msal-react';
 import './App.css';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { ToastContainer } from 'react-toastify';
 import Skeleton from './components/Skeleton';
 
 const ErrorBoundary = lazy(() => import('./components/ErrorBoundary'))
@@ -47,6 +48,7 @@ function App() {
           </Suspense>
         </Router>
       </div>
+      <ToastContainer position="top-right" autoClose={4000} hideProgressBar={false} newestOnTop closeOnClick pauseOnFocusLoss draggable pauseOnHover />
       </AuthenticatedTemplate>
       <UnauthenticatedTemplate>
         <Suspense fallback={'Loading...'}>

@@ -1,5 +1,6 @@
 import { CV } from "../commonVariables/Variables";
 import { formattedIST } from "../Utility";
+import { toast } from 'react-toastify';
 import { updateCase } from "./API";
 import { updateToNext } from "./Utills";
 
@@ -32,8 +33,8 @@ export const getInitials = (name) => {
 export const validateCaseNumber = (CaseNum, hasIntake_Review) => {
   if(hasIntake_Review) return true;
   if (!CaseNum || CaseNum.trim() === "") {
-    alert("Argus ID is mandatory to complete Book In. Please update the Argus ID.");
-    return false; 
+    toast.warn("Argus ID is mandatory to complete Book In. Please update the Argus ID.");
+    return false;
   }
   const validRegex = /^[A-Za-z0-9]+$/; //allows number and alphabets
   const caseNumbers = CaseNum.split(',')
@@ -41,13 +42,13 @@ export const validateCaseNumber = (CaseNum, hasIntake_Review) => {
   for (const caseNum of caseNumbers) {
     if (!validRegex.test(caseNum?.trim())) {    
       isValid = false;
-      alert(`No special characters allowed in Case ID - ${caseNum}`);
+      toast.warn(`No special characters allowed in Case ID - ${caseNum}`);
       break;
     }
 
     if (caseNum.trim().length > 11) {
       isValid = false;
-      alert(`Case ID - ${caseNum} should not be more than 11 characters.`);
+      toast.warn(`Case ID - ${caseNum} should not be more than 11 characters.`);
       break;
     }
   }
@@ -152,7 +153,7 @@ export const statusUpdateFlow = async (caseItem, oldStatus, newStatus, isBookIn,
     return updatedCase;
   }
   if(newIndex > oldIndex+1){
-    alert(`You cannot change the case status to ${newStatus} directly from ${oldStatus}. Please update it step by step.`);
+    toast.warn(`You cannot change the case status to ${newStatus} directly from ${oldStatus}. Please update it step by step.`);
     updatedCase.caseStatus = oldStatus;
   }else{
     updatedCase = await updateToNext(updatedCase, toSkipClientCases);
@@ -205,7 +206,7 @@ export const updateAssignmentFields = async (allCases, assignee, CaseStatus, has
         const nonUpdatedData = prev.filter(item => !selectedCases.includes(item.id));
         return [...nonUpdatedData, ...updatedData];
       });
-      alert("Assignee updated successfully.");
+      toast.success("Assignee updated successfully.");
     } catch (error) {
       console.error("Error updating assignment fields:", error);
     }

@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { toast } from 'react-toastify';
 import { formateDateToDDMMYYYY } from '../services/Common';
 import PageTitle from '../components/PageTitle';
 import ImportModal from '../components/ImportModal';
@@ -72,10 +73,10 @@ const ClientWorkFlowCases = () => {
       if (response && response.length) {
         // await fetchClientCases();
         setClientCases(prev => [...prev, ...response]);
-        alert('Cases imported successfully!')
+        toast.success('Cases imported successfully!')
       } else {
         console.error("Error in importing cases:", response);
-        alert("Failed to import cases. Please check the file format and try again.");
+        toast.error("Failed to import cases. Please check the file format and try again.");
       }
     }
   }

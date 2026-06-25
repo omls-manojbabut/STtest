@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { toast } from 'react-toastify';
 import { CV } from './commonVariables/Variables';
 import { ddMonthYYYY, formateDateToDDMMYYYY } from './services/Common';
 
@@ -129,20 +130,20 @@ export const jsonDataFromFile = async(file, isXMLFile) =>{
   : workbook.SheetNames[0];
   const worksheet = workbook.Sheets[sheetName]
   if(!worksheet){
-    alert(`No sheet were found in the imported file. Please check the file content and try again.`);
+    toast.error(`No sheet were found in the imported file. Please check the file content and try again.`);
     return 
   }
   if(sheetName?.toLocaleLowerCase() === "open cases" || sheetName?.toLocaleLowerCase() === "current status" || isXMLFile){
     isMasterTracker = true
     if(!isXMLFile){
-      alert(`You are trying to import ${sheetName} from master tracker are you sure want to import and continue?`)
+      toast.warn(`You are trying to import ${sheetName} from master tracker are you sure want to import and continue?`)
     }
   }else{
      return {jsonData, isMasterTracker}
   }
   jsonData = XLSX.utils.sheet_to_json(worksheet, {defval: "" });
   if(jsonData.length === 0){
-    alert("No Cases found in selected file.")
+    toast.warn("No Cases found in selected file.")
     return
   }
   if(!jsonData || jsonData.length === 0) return
@@ -168,7 +169,7 @@ export const exportToCSV = (data, filename, page, keys, hasTriageFeature) => {
     XLSX.utils.book_append_sheet(wb, ws, "Cases");
     XLSX.writeFile(wb, filename);
   }else{
-    alert('No data found to download.')
+    toast.warn('No data found to download.')
   }
 }
 

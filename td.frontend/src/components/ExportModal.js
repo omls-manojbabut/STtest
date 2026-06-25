@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Button, Modal } from 'react-bootstrap'
+import { toast } from 'react-toastify';
 import { fetchAllAssignedCases, fetchFilteredCases } from '../services/API';
 import { useGlobalData } from '../services/GlobalContext';
 import { exportToCSV } from '../Utility';
@@ -27,7 +28,7 @@ const ExportModal = ({show, handleClose, title, label, tab, assignedToField, col
         let keys = columns?.filter(col => !excludedColumns.includes(col.dataField))
         exportToCSV(res.data, `${tab.toUpperCase()}_intake_cases_${new Date().toISOString().slice(0, 10)}.csv`, tab, keys);
       }else{
-        alert('No data found for the applied filters!')
+        toast.warn('No data found for the applied filters!')
       }  
     } catch (error) {
       console.error("Error fetching filtered cases:", error);

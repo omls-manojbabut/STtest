@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Modal, Button, Form, ListGroup } from 'react-bootstrap';
+import { toast } from 'react-toastify';
 import { getUsers } from '../services/FetchUsersByGraphApi'
 import { postEmployee } from '../services/API';
 import { useGlobalData } from '../services/GlobalContext';
@@ -56,7 +57,7 @@ const EmployeeModal = ({ show, onClose, clients }) => {
 
   const handleSave = async () => {
     if (!selectedUser) {
-      alert('Please select an employee.');
+      toast.warn('Please select an employee.');
       return;
     }
 
@@ -75,15 +76,15 @@ const EmployeeModal = ({ show, onClose, clients }) => {
     try {
       await postEmployee(employeeData);
       onClose();
-      alert('Employee saved successfully!');      
+      toast.success('Employee saved successfully!');
     } catch (error) {
       console.error('Error saving employee:', error);
       if(error.status === 409){
         const client = clients.find(c => c.id.toString() === selectedClientId.toString())
-        alert(`${employeeData?.username} is already associated with ${client.name}!`);
+        toast.error(`${employeeData?.username} is already associated with ${client.name}!`);
       }else{
-      alert('Failed to save employee.');
-      }      
+        toast.error('Failed to save employee.');
+      }
     }
   };
 
