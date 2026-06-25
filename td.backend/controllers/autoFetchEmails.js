@@ -2,7 +2,7 @@ import { CronJob } from "cron";
 import dB from "../models/index.js";
 import axios from "axios";
 import { dateOnlyIST } from "../common.js";
-import { fetchOneClient, fetchOpenCases } from "../services.js";
+import { fetchOneClient, fetchOpenCases, postNewCases } from "../services.js";
 
 const Cases = dB.cases;
 
@@ -24,8 +24,6 @@ async function fetchEmails() {
 
   try {
     const token = await getAccessToken();
-    // const IsWeekend_Holiday = isHolidayOrWeekEnd()
-    // const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
     const today = new Date();
     today.setUTCHours(0, 0, 0, 0)
     today.setUTCHours(today.getUTCHours() - 6);
@@ -38,7 +36,8 @@ async function fetchEmails() {
     let newCount = 0;
     const client = await fetchOneClient("CIPLA")
 
-    let project_id = client.id;
+    const project_id = client.id;
+    const targetEmail = process.env.NODE_APP_AZURE_TO_EMAIL?.toLowerCase();
 
       let newNonXmlCases = [];
       //fetch mails
@@ -48,44 +47,39 @@ async function fetchEmails() {
         });
         let messages = res.data.value || [];
         console.log(messages.length, "- All Mails fetched");
-        messages = messages.filter((mssg) =>  mssg.toRecipients.find((address) => 
-              address.emailAddress.address === `${process.env.NODE_APP_AZURE_TO_EMAIL}`
-            ))
-        
-        newNonXmlCases = [...newNonXmlCases, ...messages]
+
+        for(const message of messages){
+          const hasRecipient = message.toRecipients.some((address) => 
+              address.emailAddress.address?.toLowerCase() === targetEmail
+          )
+
+          if(!hasRecipient) continue;
+
+          newNonXmlCases.push({
+            outlookId: message.id,
+            subjectLine: message.subject || "",
+            bookInReceiptDate: message.receivedDateTime ? dateOnlyIST(message.receivedDateTime) : null,
+            caseStatus: "BookIn",
+            project_id: project_id,
+            bookInType: 'non-xml',
+            case_is_from : message.from.emailAddress.address?.toLowerCase() === 'drugsafety@cipla.com' ? 'DSD' : 'Embase'
+          })
+        }
         url = res.data["@odata.nextLink"] || null;
       }
       
       console.log("Messages to DL are - ", newNonXmlCases.length);
-      newNonXmlCases = newNonXmlCases.map(item => {
-        return {
-          outlookId: item.id,
-          subjectLine: item.subject || "",
-          bookInReceiptDate: item.receivedDateTime ? dateOnlyIST(item.receivedDateTime) : null,
-          caseStatus: "BookIn",
-          project_id: project_id,
-          bookInType: 'non-xml',
-          case_is_from : item.from.emailAddress.address === 'drugsafety@Cipla.com' ? 'DSD' : 'Embase'
-        }
-      });
 
       if(newNonXmlCases && newNonXmlCases.length > 0){   
         let cases = await fetchOpenCases(project_id, true, "BookIn","non-xml");
         let existingAllCases = cases.map(cas => cas.dataValues)
         
         newNonXmlCases = newNonXmlCases.filter(item => !existingAllCases.find(existing => existing.outlookId === item.outlookId)?.outlookId)
-        console.log("New Non XML cases are to create- ", newNonXmlCases.length)
+        console.log("New Non XML cases to create- ", newNonXmlCases.length)
 
         newNonXmlCases = newNonXmlCases?.sort((a, b) => new Date(a?.bookInReceiptDate) - new Date(b?.bookInReceiptDate));
 
-        for (const newCase of newNonXmlCases) {
-          try {
-            const created = await Cases.create(newCase)
-            if (created) newCount++;
-          } catch (error) {
-            console.log("Create error", error);
-          }
-        }
+        newCount = await postNewCases(newNonXmlCases)
       }
       
     console.log(`✅ fetchEmails done — ${newNonXmlCases.length} - ${newCount} new messages stored at ${new Date().toISOString()}`);
