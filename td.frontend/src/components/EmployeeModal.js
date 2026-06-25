@@ -17,6 +17,7 @@ const EmployeeModal = ({ show, onClose, clients }) => {
   const [target, setTarget] = useState(null);
   const [triageTarget, setTriageTarget] = useState(null);
   const [asignTriage, setAsignTriage] = useState(false)
+  const [fetchError, setFetchError] = useState(false);
 
   const levelOptions = useMemo(() => hasBookInFeature 
   ? CV.rolesOptionsCipla.map(option => option.value) 
@@ -25,13 +26,20 @@ const EmployeeModal = ({ show, onClose, clients }) => {
   const permissionOptions = useMemo(() => ['Admin', 'Manager', 'User'],[]);
 
   useEffect(() => {
+    if (!show) return;
+    setFetchError(false);
+    setUsers([]);
+    setFilteredUsers([]);
     const fetchUsers = async () => {
       const graphUsers = await getUsers();
-      setUsers(graphUsers);
-      setFilteredUsers(graphUsers);
+      if (!graphUsers) {
+        setFetchError(true);
+      } else {
+        setUsers(graphUsers);
+        setFilteredUsers(graphUsers);
+      }
     };
-
-    if (show) fetchUsers();
+    fetchUsers();
   }, [show]);
 
   // Debounce search
@@ -94,6 +102,11 @@ const EmployeeModal = ({ show, onClose, clients }) => {
         {/* People Picker */}
         <Form.Group className="mb-3">
           <Form.Label>Search Employee <span style={{color: 'red'}}>*</span></Form.Label>
+          {fetchError && (
+            <div className="alert alert-warning py-2 mb-2" role="alert">
+              Unable to load directory users. Please close and reopen to try again.
+            </div>
+          )}
           <Form.Control
             type="text"
             placeholder="Search by name..."

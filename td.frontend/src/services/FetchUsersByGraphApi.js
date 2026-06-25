@@ -20,10 +20,7 @@ export const getAccessToken = async() =>{
 export const getUsers = async () => {
   try {
     const accessToken = await getAccessToken();
-    if(!accessToken){
-      alert('No access token available. Please login first.')
-      return;
-    }
+    if (!accessToken) return null;
     const graphResponse = await axios.get('https://graph.microsoft.com/v1.0/users?$select=displayName,mail,id', {
       headers: {
         Authorization: `Bearer ${accessToken}`

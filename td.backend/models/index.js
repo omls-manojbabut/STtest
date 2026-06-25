@@ -18,7 +18,7 @@ const sequelize = new Sequelize(DB, USER, PASSWORD,  {
   dialectOptions: {
   ssl: {
     require: true,
-    rejectUnauthorized: false
+    rejectUnauthorized: process.env.NODE_APP_DB_SSL_STRICT !== 'false'
   }
 }
 });
