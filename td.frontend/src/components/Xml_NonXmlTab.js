@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react'
+import { toast } from 'react-toastify';
 import { formattedIST, getDaysOpen, jsonDataFromFile, toolTipFormatter } from '../Utility';
 import { deleteCases, fetchBookInCases, fetchFilteredCases, postBookInCase, updateCase } from '../services/API';
 import Skeleton from './Skeleton';
@@ -139,7 +140,7 @@ const XmlNonXmlTab = ({ labels, tab, showUserCasesOnly, hasIntake_Review_Feature
         setShowImportSummary(true);
       }
     }else{
-      alert("No data found in the file.");
+      toast.warn("No data found in the file.");
     }
   };
 
@@ -229,10 +230,10 @@ const XmlNonXmlTab = ({ labels, tab, showUserCasesOnly, hasIntake_Review_Feature
     if(res){
       const appendData = [res]
       setXml_nonXmlData(prev => [...prev, ...appendData]);
-      alert('Data saved successfully!')
+      toast.success('Data saved successfully!')
       return true
     }else{
-      alert('Failed to save the data');
+      toast.error('Failed to save the data');
       return false;
     }
   }
@@ -256,7 +257,7 @@ const XmlNonXmlTab = ({ labels, tab, showUserCasesOnly, hasIntake_Review_Feature
     });
       setSelectedXmlCases([]);
       handleModal('assign');
-      alert("Assignee updated successfully.");
+      toast.success("Assignee updated successfully.");
     } catch (error) {
       console.error('Error updating cases:', error);
     }

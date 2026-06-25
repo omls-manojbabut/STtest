@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Accordion, Button, Form, Modal } from 'react-bootstrap';
+import { toast } from 'react-toastify';
 import { useGlobalData } from '../services/GlobalContext';
 import { addClient, deleteClients, getClients, updateClient } from '../services/API';
 import AddClientModal from '../components/AddClientModal';
@@ -52,14 +53,14 @@ const Admin = () => {
       await addClient(client)
       handleClose();
       await fetchAllClients();
-      alert(`Client with ${client.name} is added successfully`)
+      toast.success(`Client with ${client.name} is added successfully`)
       setErrMssg('')
     } catch (error) {
       console.error(error);
       if(error.data === "Validation error"){
         setErrMssg(`Client with ${client.name} already exists`)
       }else{
-          alert(`Failed to add client.`)
+        toast.error(`Failed to add client.`)
       }
     }    
   }

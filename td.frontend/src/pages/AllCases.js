@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { toast } from 'react-toastify';
 import { deleteCases,fetchAllOpenCases, fetchClosedCases, fetchFilteredCases, postCases, postFile } from '../services/API';
 import { exportToCSV, jsonDataFromFile } from '../Utility';
 import { useGlobalData } from '../services/GlobalContext';
@@ -102,7 +103,7 @@ const AllCases = () => {
       const posted = await postFile(formData, currentClientId, hasBookInFeature, hasTriageFeature)
       if(posted.error){
         console.error("Error in file upload:", posted);
-        alert("Please refresh after 5 minutes to see the changes."); //TODO
+        toast.warn("Please refresh after 5 minutes to see the changes.");
         handleClose();
       }
       if(posted.status === 200){
@@ -111,7 +112,7 @@ const AllCases = () => {
           setImportSummary(posted.data.importSummary);
           setShowImportSummary(true);
         }else{
-          alert(`Successfully fetched rows of ${posted.data.rows} and processed your request.`)
+          toast.success(`Successfully fetched rows of ${posted.data.rows} and processed your request.`)
         }
         handleClose();
       }
@@ -174,7 +175,7 @@ const AllCases = () => {
       keys = columns?.filter(col => !excludedColumns.includes(col.dataField));
       exportToCSV(dataToDownload, `Closed cases_${new Date().toISOString().slice(0, 10)}.csv`, tab, keys, hasTriageFeature );
     }else{
-      alert('No data found to download.')
+      toast.warn('No data found to download.')
     }
   };
 
@@ -265,7 +266,7 @@ const AllCases = () => {
     if (areAllEqual) {
       setAssignModalShow(true);     
     }else{
-      alert("Selected cases have different statuses. Please select cases with the same status.");
+      toast.warn("Selected cases have different statuses. Please select cases with the same status.");
     }
   }
 

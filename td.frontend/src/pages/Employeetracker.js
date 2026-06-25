@@ -13,16 +13,18 @@ function EmployeeTracker() {
   const [employees, setEmployees] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedEmployeeIds, setSelectedEmployeeIds] = useState([]);
+  const [loadError, setLoadError] = useState(false);
   const { currentClientId, fetchEmployees, isAdminOrManager, allClients } = useGlobalData();
 
   const loadEmployees = useCallback(async () => {
+    setLoadError(false);
     try {
-      const  employeeList = await fetchEmployees() || [];
-      const filterEmpList = employeeList?.filter((employee) => employee.projectId.toString() === currentClientId?.toString()) || []
-      
+      const employeeList = await fetchEmployees() || [];
+      const filterEmpList = employeeList?.filter((employee) => employee.projectId.toString() === currentClientId?.toString()) || [];
       setEmployees(filterEmpList);
     } catch (error) {
       console.error('Error fetching employees:', error);
+      setLoadError(true);
     }
   },[currentClientId, fetchEmployees]);
 
@@ -61,9 +63,8 @@ function EmployeeTracker() {
 
   return (
         <div className="page-shell">
-            <div className="page-toolbar flex-column">
-
-              <div className="d-flex justify-content-between align-items-center mb-3 w-100">
+            <div className="page-toolbar">
+              <div className="d-flex justify-content-between align-items-center w-100">
                 <input
                   type="text"
                   placeholder="Search employees/roles..."
@@ -95,28 +96,35 @@ function EmployeeTracker() {
                   )}
                 <div className="toolbar-actions">
                 {
-                  isAdminOrManager ? 
+                  isAdminOrManager ?
                   <>
                     <button className="btn btn-success" onClick={() => setModalIsOpen(true)}>Add Employee</button>
                     <button className="btn btn-danger" style={{ marginLeft: 'auto'}} onClick={handleDeleteEmp}>
                       Delete {selectedEmployeeIds.length ?'('+ selectedEmployeeIds.length + ')' : ''}
-                    </button> 
+                    </button>
                   </>
                   : null
                 }
               </div>
             </div>
-            
-            <div className='w-100'>
+            </div>
+
+            {loadError ? (
+              <div className="alert alert-danger d-flex align-items-center justify-content-between mt-3" role="alert">
+                <span>Couldn't load employees. Please try again.</span>
+                <button className="btn btn-sm btn-outline-danger ms-3" onClick={loadEmployees}>Try again</button>
+              </div>
+            ) : (
               <Suspense fallback={<Skeleton />}>
-                <EmployeeTable 
+                <EmployeeTable
                   data={filteredEmployees}
-                  clients={allClients} 
-                  refreshData={loadEmployees} 
-                  selectedEmployeeIds={selectedEmployeeIds} 
+                  clients={allClients}
+                  refreshData={loadEmployees}
+                  selectedEmployeeIds={selectedEmployeeIds}
                   setSelectedEmployeeIds={setSelectedEmployeeIds} />
               </Suspense>
-            </div>
+            )}
+
             <Suspense fallback={'Loading...'}>
             <EmployeeModal
                 show={modalIsOpen}
@@ -125,7 +133,6 @@ function EmployeeTracker() {
                 clients={allClients}
             />
             </Suspense>
-          </div>
         </div>
     );
 }

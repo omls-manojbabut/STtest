@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Button, Modal, Table } from 'react-bootstrap';
+import { toast } from 'react-toastify';
 import { useNavigate } from 'react-router-dom';
 import { fetchImportLogById } from '../services/API';
 
@@ -21,7 +22,7 @@ const severityClass = (severity) => {
 
 const exportErrorReport = (details, fileName) => {
   const errorRows = details.filter(d => (d.importResult || d.status) !== "Imported");
-  if (!errorRows.length) { alert("No errors to export."); return; }
+  if (!errorRows.length) { toast.info("No errors to export."); return; }
   const headers = [
     "Row #", "Import Result", "Error Category", "Severity", "Column Name", "Current Value",
     "Expected Value", "Reason", "Correction Required", "Receipt Number",

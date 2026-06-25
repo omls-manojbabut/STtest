@@ -1,5 +1,6 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { toast } from 'react-toastify';
 import { AgGridReact } from 'ag-grid-react';
 import { AllCommunityModule, ModuleRegistry } from 'ag-grid-community';
 import { Type } from 'react-bootstrap-table2-editor';
@@ -680,7 +681,7 @@ const InlineDateCell = ({ params }) => {
     if (!isValidDateInput(nextValue)) {
       setInvalid(true);
       if (showAlert) {
-        window.alert('Please enter a valid date in DD-MM-YYYY format.');
+        toast.warn('Please enter a valid date in DD-MM-YYYY format.');
       }
       window.setTimeout(() => {
         inputRef.current?.focus();

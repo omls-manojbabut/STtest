@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { toast } from 'react-toastify';
 import { bookInCaseAllocation, mapCaseToApiFormat } from './Common';
 import { formattedIST, formatToCases } from '../Utility';
 import { getUsers } from './FetchUsersByGraphApi';
@@ -339,7 +340,7 @@ export const updateCase = async (item) => {
     return response.data;
   } catch (error) {
     console.error('Error updating cases:', error);
-    alert("Failed to update case(s). Please refresh and try again.")
+    toast.error("Failed to update case(s). Please refresh and try again.")
   }
 }
 
@@ -390,7 +391,7 @@ export const deleteClients = async (clientIds) =>{
     return res;
   } catch (error) {
     console.error("Error deleting client(s)", error);
-    alert("Deletion failed: The selected client(s) are associated with other records. Remove or update those dependencies before proceeding.");
+    toast.error("Deletion failed: The selected client(s) are associated with other records. Remove or update those dependencies before proceeding.");
   }
 }
 
