@@ -29,13 +29,13 @@ const EmployeeTable = (props) => {
     {
       dataField: 'username',
       text: 'Name',
-      width: 150,
+      flex: 1,
       editable: false,
     },
     {
       dataField: 'level',
       text: 'Role',
-      width: 150,
+      flex: 1,
       editable: isEditable,
       editor : {
         type: Type.SELECT,
@@ -45,7 +45,7 @@ const EmployeeTable = (props) => {
     {
       dataField: 'projectId',
       text: 'Client',
-      width: 150,
+      flex: 1,
       editable: false,
       editor: {
         type: Type.SELECT,
@@ -65,23 +65,23 @@ const EmployeeTable = (props) => {
     {
       dataField: 'onLeave',
       text: 'On Leave',
-      width: 150,
+      flex: 1,
       editable: isEditable,
       editor: {
         type: Type.SELECT,
         options: [
           { value: true, label: 'Yes' },
-          { value: false, label: "No"}          
+          { value: false, label: "No"}
         ]
       },
-      formatter: (cell, row) => {        
+      formatter: (cell, row) => {
         return cell === 'false' ? 'No' : cell ? "Yes" : "No";
       }
     },
     {
       dataField: 'target',
       text: 'Target',
-      width: 150,
+      flex: 1,
       editable: isEditable,
       editor: {
         type: Type.TEXT,
@@ -91,7 +91,7 @@ const EmployeeTable = (props) => {
     {
       dataField: 'assignTriage',
       text: hasBookInFeature && hasTriageFeature ? 'Assgin Review' : 'Assign Triage',
-      width: 150,
+      flex: 1,
       editable: isEditable,
       hidden: !hasTriageFeature,
       editor: {
@@ -108,7 +108,7 @@ const EmployeeTable = (props) => {
     {
       dataField: 'triageTarget',
       text: hasBookInFeature && hasTriageFeature ? 'Review Target' : 'Triage Target',
-      width: 150,
+      flex: 1,
       hidden: !hasTriageFeature,
       editable: isEditable,
       editor: {
@@ -119,7 +119,7 @@ const EmployeeTable = (props) => {
     ...(isAdminOrManager ? [{
       dataField: 'permission',
       text: 'Permission',
-      width: 150,
+      flex: 1,
       editable: isEditable,
       editor: {
         type: Type.SELECT,
@@ -128,7 +128,7 @@ const EmployeeTable = (props) => {
           { value: 'Manager', label: 'Manager' },
           { value: 'User', label: 'User' }
         ]
-      }     
+      }
     }] : [])   
   ]}, [clients, hasBookInFeature, hasTriageFeature, isAdminOrManager]);
 
@@ -179,7 +179,12 @@ const EmployeeTable = (props) => {
 
     const updatedEmployee = { ...row, [column.dataField]: newValue };
     node?.setData?.(updatedEmployee);
-    await updateEmployee(updatedEmployee);
+    try {
+      await updateEmployee(updatedEmployee);
+    } catch (error) {
+      node?.setData?.(row);
+      return;
+    }
     await refreshData();
   }, [refreshData]);
 
