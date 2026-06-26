@@ -31,6 +31,7 @@ const TriageCases = ({triageTab = false}) => {
   const [annexureModal, setAnnexureModal] = useState(false)
   const [hideFilters, setHideFilters] = useState(true)
   const [filterClearVersion, setFilterClearVersion] = useState(0);
+  const [loadError, setLoadError] = useState(false);
 
   const hasIntake_Triage = useMemo(() => hasBookInFeature && hasTriageFeature, [hasBookInFeature, hasTriageFeature])
 
@@ -86,6 +87,7 @@ const TriageCases = ({triageTab = false}) => {
   const fetchData = React.useCallback(async () => {
     if(!currentClientId) return;
     setLoading(true);
+    setLoadError(false);
     try {
         const response = await fetchAllTraigeCases(currentClientId, hasIntake_Triage ? 'Review' : 'Triage', 1, 100, triageTab ? loggedUserName : null);
         const allCases = response.data || [];
@@ -94,14 +96,15 @@ const TriageCases = ({triageTab = false}) => {
           setSizePerPage(response.pageSize);
           setTotalSize(response.total);
 
-          const triageCases = allCases.filter(caseItem =>{ 
+          const triageCases = allCases.filter(caseItem =>{
             if(triageTab) return caseItem.triageAssignedTo === loggedUserName && !caseItem.triageCompletedAt
             return caseItem
           });
           setTriageCases(triageCases)
         }
     } catch (error) {
-      console.error(error)
+      console.error(error);
+      setLoadError(true);
     } finally {
       setLoading(false)
     }
@@ -257,7 +260,13 @@ const TriageCases = ({triageTab = false}) => {
         </div>
       }
       {loading && <Skeleton />}
-      {!loading ? (
+      {!loading && loadError && (
+        <div className="alert alert-danger d-flex align-items-center justify-content-between mt-3" role="alert">
+          <span>Couldn't load cases. Please try again.</span>
+          <button className="btn btn-sm btn-outline-danger ms-3" onClick={fetchData}>Try again</button>
+        </div>
+      )}
+      {!loading && !loadError ? (
         <Suspense fallback={<Skeleton />}>
         <AgGridTrackTable
           data={triageCases}

@@ -1,5 +1,6 @@
 // src/App.js
 import React, { useState, useEffect, useCallback, useMemo, lazy, Suspense} from 'react';
+import { toast } from 'react-toastify';
 import { deleteEmployees } from '../services/API';
 import { useGlobalData } from '../services/GlobalContext';
 import Skeleton from '../components/Skeleton';
@@ -28,24 +29,35 @@ function EmployeeTracker() {
     }
   },[currentClientId, fetchEmployees]);
 
+  const silentRefresh = useCallback(async () => {
+    try {
+      const employeeList = await fetchEmployees() || [];
+      const filterEmpList = employeeList?.filter((employee) => employee.projectId.toString() === currentClientId?.toString()) || [];
+      setEmployees(filterEmpList);
+    } catch (error) {
+      console.error('Error refreshing employees:', error);
+      toast.warn("Updated, but couldn't refresh the list. Please reload.");
+    }
+  }, [currentClientId, fetchEmployees]);
+
   useEffect(() => {
       loadEmployees();
   }, [loadEmployees]);
 
   const handleEmployeeSave = async() => {
-    await loadEmployees(); // Refresh table data
-    setModalIsOpen(false); // Close modal after saving
+    await silentRefresh();
+    setModalIsOpen(false);
   };
 
   const handleDeleteEmp = async() => {
     if(!selectedEmployeeIds?.length)return;
     await deleteEmployees(selectedEmployeeIds);
     setSelectedEmployeeIds([]);
-    await loadEmployees()
+    await silentRefresh();
   }
 
   const handleCloseModal = async() =>{
-    await loadEmployees()
+    await silentRefresh();
     setModalIsOpen(false)
   }
 
@@ -119,7 +131,7 @@ function EmployeeTracker() {
                 <EmployeeTable
                   data={filteredEmployees}
                   clients={allClients}
-                  refreshData={loadEmployees}
+                  refreshData={silentRefresh}
                   selectedEmployeeIds={selectedEmployeeIds}
                   setSelectedEmployeeIds={setSelectedEmployeeIds} />
               </Suspense>

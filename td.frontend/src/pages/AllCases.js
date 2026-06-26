@@ -28,6 +28,7 @@ const AllCases = () => {
   const [assignModalShow, setAssignModalShow] = useState(false);
   const [hideFilters, setHideFilters] = useState(true)
   const [filterClearVersion, setFilterClearVersion] = useState(0)
+  const [loadError, setLoadError] = useState(false);
   const didFetchRef = React.useRef(false);
   const [filterSelected, setFilterSelected] = useState({})
   const [importSummary, setImportSummary] = useState(null);
@@ -122,6 +123,7 @@ const AllCases = () => {
    const fetchAllCasesCallback = React.useCallback(async (page = 1, size = 100) => {
     if(!currentClientId) return;
     setLoading(true);
+    setLoadError(false);
     try {
       const res = await fetchAllOpenCases(true, currentClientId, true, page, size);
       setMasterData(res.data);
@@ -130,6 +132,7 @@ const AllCases = () => {
       setSizePerPage(res.pageSize);
     } catch (error) {
       console.error("Error fetching cases:", error);
+      setLoadError(true);
       setMasterData([]);
       setTotalSize(0);
       setPage(1);
@@ -319,9 +322,14 @@ const AllCases = () => {
             >Delete {selectedCases.length ?'(' + selectedCases.length + ')' : ''}</button> : null }
         </div>
       </div>
-      {loading ? <Skeleton /> :
+      {loading ? <Skeleton /> : loadError ? (
+        <div className="alert alert-danger d-flex align-items-center justify-content-between mt-3" role="alert">
+          <span>Couldn't load cases. Please try again.</span>
+          <button className="btn btn-sm btn-outline-danger ms-3" onClick={() => fetchAllCasesCallback(page, sizePerPage)}>Try again</button>
+        </div>
+      ) : (
       <Suspense fallback={<Skeleton />}>
-        <AgGridTrackTable data={masterData} cols={columns} 
+        <AgGridTrackTable data={masterData} cols={columns}
           setSelectedCaseIds={setSelectedCases} 
           selectedCaseIds={selectedCases} 
           clients={allClients} 
@@ -337,7 +345,7 @@ const AllCases = () => {
           filterClearVersion={filterClearVersion}
           filterRegistryRef={filterRegistryRef}
         />
-      </Suspense> }
+      </Suspense>)}
       <ImportModal show={show}
         onClose={handleClose}
         onShow={handleShow}

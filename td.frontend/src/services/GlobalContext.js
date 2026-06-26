@@ -10,10 +10,11 @@ export const GlobalProvider = ({ children }) => {
   const loggedUserMail = useMemo(() => localStorage.getItem('userEmail'), []);
   const storedClientId = useMemo(() => localStorage.getItem('currentClient'), []);
 
-  const fetchEmployees = useCallback( async() => { 
+  const fetchEmployees = useCallback( async() => {
     const empData = await getEmployees();
+    if (!empData) throw new Error('Failed to load employees');
     setUsers(empData);
-    return empData || [];    
+    return empData;
   },[])
 
   useEffect(() => {
@@ -23,7 +24,7 @@ export const GlobalProvider = ({ children }) => {
           getEmployees(),
           getClients()
         ]);
-        setUsers(empData)
+        setUsers(empData ?? [])
         setAllClients(clientData || []);
       } catch (error) {
         console.error("Global fetch error:", error);
@@ -34,7 +35,7 @@ export const GlobalProvider = ({ children }) => {
   }, []);
 
   const user = useMemo(() => {
-    if(!users.length || !loggedUserName) return null;
+    if(!users?.length || !loggedUserName) return null;
 
     return storedClientId
       ? users.find((user) => user.username === loggedUserName && user.projectId?.toString() === storedClientId) 

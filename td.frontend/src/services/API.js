@@ -340,7 +340,8 @@ export const updateCase = async (item) => {
     return response.data;
   } catch (error) {
     console.error('Error updating cases:', error);
-    toast.error("Failed to update case(s). Please refresh and try again.")
+    toast.error("Failed to update case(s). Please refresh and try again.");
+    throw error;
   }
 }
 
@@ -349,8 +350,9 @@ try {
     const response = await axios.put(`${API_URL}/employee/${employee.id}`, employee);
     return response.data;
   } catch (error) {
-    console.error('Error fetching employees:', error);
-    // throw error;
+    console.error('Error updating employee:', error);
+    toast.error("Couldn't update employee. Please try again.");
+    throw error;
   }
 }
 

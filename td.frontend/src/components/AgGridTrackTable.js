@@ -973,6 +973,8 @@ const AgGridTrackTable = ({
     if (!column || !row) return;
 
     const field = column.dataField;
+
+    try {
     const isDateColumn = isDateLikeColumn(column);
     const oldValue = getComparableCellValue(oldValueIn, isDateColumn);
     const newValue = normalizeEditorValue(newValueIn, isDateColumn);
@@ -1098,7 +1100,7 @@ const AgGridTrackTable = ({
         }
 
         if (casesToCloseOrUpdate.length > 0) {
-          updateCase(casesToCloseOrUpdate);
+          updateCase(casesToCloseOrUpdate).catch(() => {});
           setData((prevData) => prevData.filter((item) => {
             const matchedCase = casesToCloseOrUpdate.find((c) => c.id === item.id);
             return matchedCase ? matchedCase.isCaseOpen : true;
@@ -1127,7 +1129,7 @@ const AgGridTrackTable = ({
         }
 
         if (casesToClose?.length > 0) {
-          updateCase(casesToClose);
+          updateCase(casesToClose).catch(() => {});
           setData((prevData) => prevData.filter((item) => {
             const matchedCase = casesToClose.find((c) => c.id === item.id);
             return matchedCase ? matchedCase.isCaseOpen : true;
@@ -1166,6 +1168,11 @@ const AgGridTrackTable = ({
     updateRowLocal(updatedCase);
     node.setData(updatedCase);
     await updateCase(updatedCase);
+    } catch (error) {
+      const reverted = { ...row, [field]: oldValueIn };
+      node.setData(reverted);
+      updateRowLocal(reverted);
+    }
   }, [currentClientId, hasBookInFeature, hasTriageFeature, setData, toSkipClientCases, updateRowLocal]);
 
   const handleCellSave = onSaveCellChange || saveCellChange;
@@ -1187,7 +1194,7 @@ const AgGridTrackTable = ({
       context: { sourceColumn: col, filterOptions },
       hide: hiddenColumnFields.has(col.dataField),
       pinned: pinnedColumns[col.dataField],
-      width: Number(col.width || col.headerStyle?.width?.replace('px', '')) || 150,
+      ...(col.flex != null ? { flex: col.flex } : { width: Number(col.width || col.headerStyle?.width?.replace('px', '')) || 150 }),
       minWidth: Number(col.headerStyle?.minWidth?.replace('px', '')) || Number(col.width) || 120,
       editable: false,
       sortable: col.sort !== false,
