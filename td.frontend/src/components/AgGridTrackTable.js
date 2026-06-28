@@ -1,4 +1,4 @@
-import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'react-toastify';
 import { AgGridReact } from 'ag-grid-react';
@@ -167,6 +167,11 @@ const stopGridControlKeys = (event) => {
   if (event.key !== 'Tab') event.stopPropagation();
 };
 
+// Tracks cells (rowIndex-colId) that just committed a value. Used to prevent
+// focusInlineControlInCell from re-opening the native picker when node.setData()
+// triggers a spurious onCellFocused for the same cell that is still active.
+const recentlyCommittedCells = new Map(); // cellKey → timestamp of last commit
+
 const openNativePicker = (control) => {
   try {
     control?.showPicker?.();
@@ -213,35 +218,64 @@ const focusInlineControlInCell = (event) => {
     if (!control) return;
 
     const alreadyFocused = document.activeElement === control;
+    const cellKey = `${event.rowIndex}-${event.column.getColId()}`;
+    const commitTime = recentlyCommittedCells.get(cellKey);
+    const justCommitted = commitTime != null && (Date.now() - commitTime) < 300;
     control.focus();
     if (control.tagName !== 'SELECT' && typeof control.select === 'function') {
       control.select();
     }
-    // Only open the picker when genuinely focusing this cell for the first time.
-    // If the select is already focused (e.g. node.setData re-triggered onCellFocused
-    // after a value commit), do not reopen — that would capture the next Tab keydown
-    // inside the native dropdown and prevent navigation.
-    if (control.tagName === 'SELECT' && !alreadyFocused) {
+    // Open the picker only when genuinely entering this cell for the first time.
+    // Skip if: (a) the select was already focused (node.setData re-triggered
+    // onCellFocused), or (b) a value was just committed — onChange calls blur()+focus()
+    // to close the open popup, then node.setData triggers another onCellFocused;
+    // justCommitted prevents the popup from reopening in that callback.
+    if (control.tagName === 'SELECT' && !alreadyFocused && !justCommitted) {
       openNativePicker(control);
     }
   }, 0);
 };
 
 const getNextEditableCell = (params, skipReadonlyCells) => {
-  if (!skipReadonlyCells) return params.nextCellPosition || false;
-  if (!params.nextCellPosition) return true;
+  const api = params.api;
+  const columns = api.getAllDisplayedColumns?.() || [];
+  const rowCount = api.getDisplayedRowCount?.() || 0;
 
-  const columns = params.api.getAllDisplayedColumns?.() || [];
-  const rowCount = params.api.getDisplayedRowCount?.() || 0;
-  if (!columns.length || !rowCount) return params.nextCellPosition;
+  // AG Grid v33 Tab does not wrap between rows — params.nextCellPosition is null at
+  // the last column of every row. Without this handler, returning false/null lets the
+  // browser's native Tab fire, which moves focus to ag-body-horizontal-scroll-viewport
+  // (tabIndex=0 in legacy theme), triggering a crash in ColumnGroupService.getColGroupAtLevel.
+  // We implement row wrapping ourselves so focus never leaves the grid cell area.
+  let nextPosition = params.nextCellPosition;
+  let isRowWrap = false;
+  if (!nextPosition) {
+    if (!columns.length || !rowCount) return false;
+    const current = api.getFocusedCell?.();
+    if (!current) return false;
+    const nextRow = current.rowIndex + (params.backwards ? -1 : 1);
+    if (nextRow < 0 || nextRow >= rowCount) return false; // Grid boundary — keep focus inside
+    nextPosition = {
+      rowIndex: nextRow,
+      rowPinned: null,
+      column: columns[params.backwards ? columns.length - 1 : 0],
+    };
+    isRowWrap = true;
+  }
 
-  let rowIndex = params.nextCellPosition.rowIndex;
-  let columnIndex = columns.findIndex((column) => column.getColId() === params.nextCellPosition.column.getColId());
+  // Row-wraps always search for first/last editable cell so a single Tab at the end of
+  // any row lands directly on the first interactive cell of the next row (never on the
+  // selection checkbox column or any other non-interactive column).
+  if (!skipReadonlyCells && !isRowWrap) return nextPosition;
+
+  // skipReadonlyCells: walk from nextPosition to find the next editable cell.
+  const startColIdx = columns.findIndex((c) => c.getColId() === nextPosition.column?.getColId());
+  let rowIndex = nextPosition.rowIndex;
+  let columnIndex = startColIdx < 0 ? 0 : startColIdx;
 
   while (rowIndex >= 0 && rowIndex < rowCount) {
     while (columnIndex >= 0 && columnIndex < columns.length) {
       const column = columns[columnIndex];
-      const row = params.api.getDisplayedRowAtIndex(rowIndex);
+      const row = api.getDisplayedRowAtIndex(rowIndex);
       if (isColumnEditableForRow(column.getColDef(), row?.data)) {
         return { rowIndex, rowPinned: null, column };
       }
@@ -252,17 +286,64 @@ const getNextEditableCell = (params, skipReadonlyCells) => {
     columnIndex = params.backwards ? columns.length - 1 : 0;
   }
 
-  return true;
+  return false; // No editable cell found — keep focus in the grid
 };
 
 const moveGridFocusFromControl = (event, params) => {
   if (event.key !== 'Tab') return false;
-  // AG Grid v33+ removed api.tabToNextCell / tabToPreviousCell.
-  // Navigation is now handled by AG Grid natively when suppressKeyboardEvent
-  // returns false for Tab. We only need to prevent the browser's default Tab
-  // action and stop the React bubble so no parent handles it.
   event.preventDefault();
   event.stopPropagation();
+
+  const api = params.api;
+  const backwards = event.shiftKey;
+  const currentRowIndex = params.node?.rowIndex;
+  const currentColId = params.column?.getColId();
+  const focusedCellAtTabTime = api?.getFocusedCell?.();
+
+  if (currentRowIndex == null || !currentColId || !api) return true;
+
+  const allCols = api.getAllDisplayedColumns?.() ?? [];
+  const rowCount = api.getDisplayedRowCount?.() ?? 0;
+  if (!allCols.length || !rowCount) return true;
+
+  const currentColIdx = allCols.findIndex((c) => c.getColId() === currentColId);
+  if (currentColIdx < 0) return true;
+
+  const nextColIdx = backwards ? currentColIdx - 1 : currentColIdx + 1;
+  let nextPosition;
+  let isRowWrap = false;
+
+  if (nextColIdx >= 0 && nextColIdx < allCols.length) {
+    nextPosition = { rowIndex: currentRowIndex, rowPinned: null, column: allCols[nextColIdx] };
+  } else {
+    isRowWrap = true;
+    const nextRow = currentRowIndex + (backwards ? -1 : 1);
+    if (nextRow >= 0 && nextRow < rowCount) {
+      const wrapCol = backwards ? allCols[allCols.length - 1] : allCols[0];
+      nextPosition = { rowIndex: nextRow, rowPinned: null, column: wrapCol };
+    } else {
+      return true;
+    }
+  }
+
+  const userSkip = params.context?.skipReadonlyCells ?? false;
+  // Row-wraps always find the first/last editable cell (skip = true) so a single Tab
+  // never lands on the selection checkbox or any other non-interactive column.
+  const resolved = getNextEditableCell({ api, backwards, nextCellPosition: nextPosition }, isRowWrap ? true : userSkip);
+
+  if (resolved && resolved !== false) {
+    try {
+      api.setFocusedCell(resolved.rowIndex, resolved.column.getColId());
+      // Fix B: after a row boundary crossing, scroll the grid to bring the newly
+      // focused column fully into view (far left on forward wrap, far right on backward).
+      if (isRowWrap || resolved.rowIndex !== currentRowIndex) {
+        window.setTimeout(() => {
+          try { api.ensureColumnVisible(resolved.column.getColId(), backwards ? 'end' : 'start'); } catch (e) {}
+        }, 0);
+      }
+    } catch (e) {}
+  }
+
   return true;
 };
 
@@ -416,8 +497,8 @@ const DateFloatingFilter = forwardRef((props, ref) => {
 const MultiSelectFloatingFilter = forwardRef((props, ref) => {
   const field = props.column?.getColId?.() || props.colDef?.field;
   const options = useMemo(
-    () => props.filterOptions || props.colDef?.filterOptionsList || props.colDef?.context?.filterOptions || [],
-    [props.filterOptions, props.colDef?.filterOptionsList, props.colDef?.context?.filterOptions]
+    () => props.filterOptions || props.colDef?.filterOptionsList || props.context?.filterOptionsByField?.[field] || props.colDef?.context?.filterOptions || [],
+    [props.filterOptions, props.colDef?.filterOptionsList, props.context?.filterOptionsByField, field, props.colDef?.context?.filterOptions]
   );
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -588,13 +669,27 @@ const commitInlineValue = (params, nextValue) => {
 
 const InlineSelectCell = ({ params, options }) => {
   const [value, setValue] = useState(params.value ?? '');
+  const selectRef = useRef(null);
+  const cellKey = `${params.node?.rowIndex}-${params.column?.getColId()}`;
 
   useEffect(() => {
     setValue(params.value ?? '');
   }, [params.value]);
 
+  // Re-focus this cell's select after a remount caused by node.setData().
+  // useLayoutEffect fires synchronously after DOM mutations and before the browser
+  // paints, so focus is restored before any keydown can arrive at a defocused element.
+  useLayoutEffect(() => {
+    const commitTime = recentlyCommittedCells.get(cellKey);
+    const hasKey = commitTime != null && (Date.now() - commitTime) < 300;
+    if (hasKey) {
+      selectRef.current?.focus();
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <select
+      ref={selectRef}
       className="ag-inline-control ag-inline-control--select"
       tabIndex={-1}
       value={value ?? ''}
@@ -608,12 +703,13 @@ const InlineSelectCell = ({ params, options }) => {
       }}
       onChange={(event) => {
         const target = event.target;
-        setValue(target.value);
-        commitInlineValue(params, target.value || null);
-        // After native dropdown selection, Chrome/Edge don't reliably return focus
-        // to a tabIndex={-1} element. Re-focus explicitly so the next Tab keydown
-        // reaches our onKeyDown handler instead of the browser's tab bar.
+        const newValue = target.value;
+        setValue(newValue);
+        recentlyCommittedCells.set(cellKey, Date.now());
+        commitInlineValue(params, newValue || null);
+        target.blur();
         target.focus();
+        window.setTimeout(() => recentlyCommittedCells.delete(cellKey), 5000);
       }}
     >
       <option value="">Unassigned</option>
@@ -847,7 +943,14 @@ const AgGridTrackTable = ({
 
   useEffect(() => {
     gridRef.current?.api?.forEachNode((node) => {
-      node.setSelected(selectedCaseIds.includes(node.data?.id));
+      const shouldBeSelected = selectedCaseIds.includes(node.data?.id);
+      // Only call setSelected when the state actually needs to change.
+      // Calling it unconditionally triggers an AG Grid grid-wide row refresh even
+      // for no-op updates, causing an extra remount cycle on every inline edit
+      // (cycle 3 on My Cases), which steals focus before the user can press Tab.
+      if (node.isSelected() !== shouldBeSelected) {
+        node.setSelected(shouldBeSelected);
+      }
     });
   }, [data, selectedCaseIds]);
 
@@ -1007,9 +1110,9 @@ const AgGridTrackTable = ({
       if (hasTriageFeature && newValue && !updatedCase.isHighPriority) {
         updatedCase.isHighPriority = window.confirm('Do you want make it high priority case?');
       }
-      updateRowLocal(updatedCase);
       node.setData(updatedCase);
       await updateCase(updatedCase);
+      updateRowLocal(updatedCase);
       return;
     }
 
@@ -1021,9 +1124,9 @@ const AgGridTrackTable = ({
         updatedCase.reportingAssignedAt = null;
         updatedCase.reportingStatus = null;
       }
-      updateRowLocal(updatedCase);
       node.setData(updatedCase);
       await updateCase(updatedCase);
+      updateRowLocal(updatedCase);
       return;
     }
 
@@ -1064,9 +1167,9 @@ const AgGridTrackTable = ({
         if (updatedCase.validity?.trim() === 'Invalid' || ['Invalid', 'Ignored', 'Appended'].includes(updatedCase.bookInStatus?.trim())) {
           updatedCase.caseStatus = 'BookIn';
           updatedCase.isCaseOpen = false;
-          updateRowLocal(updatedCase);
           node.setData(updatedCase);
           await updateCase(updatedCase);
+          updateRowLocal(updatedCase);
           return;
         }
         updatedCase.caseStatus = hasBookInFeature && hasTriageFeature ? 'Review' : 'Data Entry';
@@ -1165,9 +1268,9 @@ const AgGridTrackTable = ({
       }
     }
 
-    updateRowLocal(updatedCase);
     node.setData(updatedCase);
     await updateCase(updatedCase);
+    updateRowLocal(updatedCase);
     } catch (error) {
       const reverted = { ...row, [field]: oldValueIn };
       node.setData(reverted);
@@ -1176,6 +1279,20 @@ const AgGridTrackTable = ({
   }, [currentClientId, hasBookInFeature, hasTriageFeature, setData, toSkipClientCases, updateRowLocal]);
 
   const handleCellSave = onSaveCellChange || saveCellChange;
+
+  // Computed separately from columnDefs so that row data changes (from updateRowLocal)
+  // do NOT cause columnDefs to recompute. columnDefs recomputing on every edit was
+  // causing AG Grid to recreate all cell renderers for all visible rows, not just the
+  // edited one. filterOptionsByField is passed via context so filters read it live.
+  const filterOptionsByField = useMemo(() => {
+    const result = {};
+    availableColumns.forEach((col) => {
+      if (col.filter !== false && MULTI_SELECT_FILTER_FIELDS.has(col.dataField)) {
+        result[col.dataField] = toFilterOptions(col, data);
+      }
+    });
+    return result;
+  }, [availableColumns, data]);
 
   const columnDefs = useMemo(() => availableColumns.map((col) => {
     const isSelect = col.editor?.type === Type.SELECT;
@@ -1186,12 +1303,11 @@ const AgGridTrackTable = ({
     const isEditable = col.editable !== false;
     const isStatus = STATUS_FIELDS.has(col.dataField) || /status|validity|reportability|seriousness|significance/i.test(col.dataField);
     const isAssignee = ASSIGNEE_FIELDS.has(col.dataField);
-    const filterOptions = hasMultiSelectFilter ? toFilterOptions(col, data) : [];
 
     return {
       field: col.dataField,
       headerName: col.text,
-      context: { sourceColumn: col, filterOptions },
+      context: { sourceColumn: col },
       hide: hiddenColumnFields.has(col.dataField),
       pinned: pinnedColumns[col.dataField],
       ...(col.flex != null ? { flex: col.flex } : { width: Number(col.width || col.headerStyle?.width?.replace('px', '')) || 150 }),
@@ -1201,7 +1317,7 @@ const AgGridTrackTable = ({
       filter: isFilterEnabled ? (isDate ? 'agDateColumnFilter' : 'agTextColumnFilter') : false,
       floatingFilter: isFilterEnabled && !hideFilters,
       floatingFilterComponent: isFilterEnabled && isDate ? DateFloatingFilter : hasMultiSelectFilter ? MultiSelectFloatingFilter : undefined,
-      floatingFilterComponentParams: hasMultiSelectFilter ? { filterOptions, setCustomFilterValue } : undefined,
+      floatingFilterComponentParams: hasMultiSelectFilter ? { setCustomFilterValue } : undefined,
       suppressFloatingFilterButton: true,
       filterParams: isDate ? {
         browserDatePicker: true,
@@ -1249,7 +1365,7 @@ const AgGridTrackTable = ({
         !params.value && isEditable ? 'empty-editable-cell' : '',
       ].filter(Boolean),
     };
-  }), [availableColumns, data, hiddenColumnFields, hideFilters, pinnedColumns, setCustomFilterValue]);
+  }), [availableColumns, hiddenColumnFields, hideFilters, pinnedColumns, setCustomFilterValue]);
 
   const defaultColDef = useMemo(() => ({
     resizable: true,
@@ -1260,12 +1376,18 @@ const AgGridTrackTable = ({
     wrapHeaderText: true,
     suppressKeyboardEvent: (params) => {
       const target = params.event?.target;
-      if (!target?.closest?.('.ag-inline-control, .ag-inline-date')) return false;
-      // Allow Tab/Shift+Tab to reach AG Grid so its built-in tabToNextCell
-      // callback handles navigation. Suppress everything else so grid shortcuts
-      // (arrows, enter, escape) don't fire while an inline control is active.
-      return params.event?.key !== 'Tab';
+      const insideControl = !!target?.closest?.('.ag-inline-control, .ag-inline-date');
+      if (!insideControl) return false;
+      // Suppress ALL keys from inline controls (including Tab). Tab is handled
+      // explicitly by moveGridFocusFromControl via api.setFocusedCell so we don't
+      // need AG Grid's tabToNextCell. Suppressing Tab here avoids double-navigation
+      // on screens where AG Grid's capture listener fires before our onKeyDown.
+      return true;
     },
+    // AG Grid v33 crashes in ColumnGroupService.getColGroupAtLevel when Tab is pressed
+    // on a column header in a flat (non-grouped) column structure. Suppress Tab in
+    // headers to prevent GridHeaderCtrl.onTabKeyDown from running that broken code path.
+    suppressHeaderKeyboardEvent: (params) => params.event?.key === 'Tab',
   }), []);
 
   const rowClassRules = useMemo(() => ({
@@ -1425,6 +1547,8 @@ const AgGridTrackTable = ({
             customFilterValues: customFilterModel,
             saveInlineCellChange: handleCellSave,
             setCustomFilterValue,
+            filterOptionsByField,
+            skipReadonlyCells,
           }}
           getRowId={(params) => String(params.data.id)}
           rowSelection={{
@@ -1438,8 +1562,30 @@ const AgGridTrackTable = ({
           rowHeight={42}
           headerHeight={54}
           floatingFiltersHeight={44}
-          tabToNextCell={(params) => getNextEditableCell(params, skipReadonlyCells)}
-          onGridReady={(event) => applyColumnPreferences(event.api)}
+          tabToNextCell={(params) => {
+            const result = getNextEditableCell(params, skipReadonlyCells);
+            // Fix B: scroll to show the newly focused cell when crossing a row boundary.
+            if (result && result !== false) {
+              const cur = params.api?.getFocusedCell?.();
+              if (cur && result.rowIndex !== cur.rowIndex) {
+                window.setTimeout(() => {
+                  try { params.api.ensureColumnVisible(result.column.getColId(), params.backwards ? 'end' : 'start'); } catch (e) {}
+                }, 0);
+              }
+            }
+            return result;
+          }}
+          onGridReady={(event) => {
+            applyColumnPreferences(event.api);
+            // Safety net: prevent ag-body-horizontal-scroll-viewport from receiving Tab focus.
+            // This div is tabIndex=0 in AG Grid legacy theme. If focus lands there and Tab is
+            // pressed, GridHeaderCtrl.onTabKeyDown crashes because getColGroupAtLevel returns
+            // null for flat (non-grouped) column structures. tabToNextCell row-wrapping is the
+            // primary fix; this is belt-and-suspenders in case focus reaches here another way.
+            event.api.getGridElement?.()
+              ?.querySelectorAll('.ag-body-horizontal-scroll-viewport')
+              .forEach((el) => el.setAttribute('tabindex', '-1'));
+          }}
           onCellFocused={focusInlineControlInCell}
           onCellValueChanged={handleCellSave}
           onSelectionChanged={(event) => {
