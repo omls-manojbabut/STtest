@@ -45,7 +45,7 @@ export const fetchAllOpenCases = async (isOpen, client_id, hasStatus, page, size
   }
 };
 
-const normalizeFilters = (filters) => {
+export const normalizeFilters = (filters) => {
   const result = {};
 
   Object.keys(filters || {}).forEach((key) => {
@@ -684,4 +684,35 @@ export const deleteClientWorkFlowCases = async(ids) => {
     console.error('Error deleting client workflow cases:', error);
     throw error.response;
   }
+};
+
+// ── Async export job API ──────────────────────────────────────────────────────
+
+export const createExportJob = async ({ tab, rawFilters, project_id, isOpen, isClosed, status, requestedBy }) => {
+  const payload = {
+    tab,
+    filters: {
+      filtersToApply: normalizeFilters(rawFilters),
+      project_id,
+      isOpen: isOpen ? true : false,
+      isClosed: isClosed ? true : false,
+      applyFilters: true,
+      status: status || null
+    },
+    requestedBy
+  };
+  const res = await axios.post(`${API_URL}/exports/`, payload);
+  return res.data;
+};
+
+export const getExportJobStatus = async (jobId, requestedBy) => {
+  const res = await axios.get(`${API_URL}/exports/${jobId}/status`, {
+    params: { requestedBy }
+  });
+  return res.data;
+};
+
+export const getExportDownloadUrl = (jobId, requestedBy) => {
+  const params = requestedBy ? `?requestedBy=${encodeURIComponent(requestedBy)}` : '';
+  return `${API_URL}/exports/${jobId}/download${params}`;
 };

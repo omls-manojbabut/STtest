@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { toast } from 'react-toastify';
-import { deleteCases,fetchAllOpenCases, fetchClosedCases, fetchFilteredCases, postCases, postFile } from '../services/API';
+import { deleteCases, fetchAllOpenCases, fetchFilteredCases, postCases, postFile } from '../services/API';
 import { exportToCSV, jsonDataFromFile } from '../Utility';
 import { useGlobalData } from '../services/GlobalContext';
 import Skeleton from '../components/Skeleton';
@@ -11,6 +11,7 @@ import { useTableColumns } from '../customHooks/useTableColumns';
 import { updateAssignmentFields } from '../services/Helpers';
 import { CV } from '../commonVariables/Variables';
 import ImportSummaryModal from '../components/ImportSummaryModal';
+import ExportModal from '../components/ExportModal';
 
 const AgGridTrackTable = lazy(() => import('../components/AgGridTrackTable'));
 const ImportModal = lazy(() => import('../components/ImportModal'))
@@ -33,6 +34,8 @@ const AllCases = () => {
   const [filterSelected, setFilterSelected] = useState({})
   const [importSummary, setImportSummary] = useState(null);
   const [showImportSummary, setShowImportSummary] = useState(false);
+  const [showBulkExportModal, setShowBulkExportModal] = useState(false);
+  const [bulkExportIsOpen, setBulkExportIsOpen] = useState(true);
   const filterRegistryRef = React.useRef([]);
   const isClearingFiltersRef = React.useRef(false);
   const  columns  = useTableColumns()
@@ -143,43 +146,24 @@ const AllCases = () => {
     
   }, [currentClientId]);
 
-  const handleExportOpen = async() => {
-    // if (!masterData.length) return;
-    let dataToDownload = masterData;
-    if(selectedCases && selectedCases.length > 0){
-      dataToDownload = dataToDownload.filter(item => selectedCases.includes(item.id));
-    }else if(!isClearingFiltersRef.current && Object.keys(filterSelected)?.length){
-      const status = CV.caseStatus;
-      const res = await fetchFilteredCases(filterSelected, page, sizePerPage, false, false, currentClientId, status, true)
-      dataToDownload = res.data
-    }else {
-      dataToDownload = await fetchAllOpenCases(true, currentClientId, true, null, null);
+  const handleExportOpen = () => {
+    if (selectedCases && selectedCases.length > 0) {
+      // Selected-row export: keep existing synchronous flow (small subset, safe)
+      const dataToDownload = masterData.filter(item => selectedCases.includes(item.id));
+      const tab = hasBookInFeature && hasTriageFeature ? 'xml' : 'all';
+      const excludedColumns = ['id', 'deStatus', 'qrStatus', 'mrStatus', 'bookInWorkStatus', 'reportingStatus', 'frd'];
+      const keys = columns?.filter(col => !excludedColumns.includes(col.dataField));
+      exportToCSV(dataToDownload, `cases_${new Date().toISOString().slice(0, 10)}.csv`, tab, keys, hasTriageFeature);
+      return;
     }
-    let tab = 'all';
-    let keys = [];
-    const excludedColumns = ['id', 'deStatus', 'qrStatus', 'mrStatus', 'bookInWorkStatus', 'reportingStatus', 'frd'];
-    if(hasBookInFeature && hasTriageFeature){
-      tab = 'xml';  
-    }
-    keys = columns?.filter(col => !excludedColumns.includes(col.dataField));
-      
-    exportToCSV(dataToDownload, `cases_${new Date().toISOString().slice(0, 10)}.csv`, tab, keys ,hasTriageFeature );
+    // Bulk export: open async modal
+    setBulkExportIsOpen(true);
+    setShowBulkExportModal(true);
   };
 
-  const handleExportClosed = async() => {
-    let dataToDownload = await fetchClosedCases(false,currentClientId)
-    if(dataToDownload && dataToDownload.length){
-      let tab = 'all';
-      let keys = [];
-      if(hasBookInFeature && hasTriageFeature){
-        tab = 'xml'  
-      }      
-      const excludedColumns = ['id', 'deStatus', 'qrStatus', 'mrStatus', 'bookInWorkStatus', 'reportingStatus', 'frd'];
-      keys = columns?.filter(col => !excludedColumns.includes(col.dataField));
-      exportToCSV(dataToDownload, `Closed cases_${new Date().toISOString().slice(0, 10)}.csv`, tab, keys, hasTriageFeature );
-    }else{
-      toast.warn('No data found to download.')
-    }
+  const handleExportClosed = () => {
+    setBulkExportIsOpen(false);
+    setShowBulkExportModal(true);
   };
 
   const handleTableChange = async (type, tableState = {}) => {
@@ -358,12 +342,21 @@ const AllCases = () => {
         onClose={() => setShowImportSummary(false)}
       />
 
-      <AssignmentEditModal 
-        show={assignModalShow} 
-        onClose={() => setAssignModalShow(false)} 
+      <AssignmentEditModal
+        show={assignModalShow}
+        onClose={() => setAssignModalShow(false)}
         assignees={assignees}
         onSubmit={updateAssignment}
         />
+
+      <ExportModal
+        show={showBulkExportModal}
+        handleClose={() => setShowBulkExportModal(false)}
+        title={bulkExportIsOpen ? 'Export Open Cases' : 'Export Closed Cases'}
+        tab="allCases"
+        filterSelected={filterSelected}
+        isOpenExport={bulkExportIsOpen}
+      />
     </div>
   )
 }

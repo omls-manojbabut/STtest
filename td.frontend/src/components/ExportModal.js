@@ -1,20 +1,94 @@
-import { useState } from 'react'
-import { Button, Modal } from 'react-bootstrap'
+import { useEffect, useRef, useState } from 'react'
+import { Button, Modal, Spinner } from 'react-bootstrap'
 import { toast } from 'react-toastify';
-import { fetchAllAssignedCases, fetchFilteredCases } from '../services/API';
+import { fetchAllAssignedCases, fetchFilteredCases, createExportJob, getExportJobStatus, getExportDownloadUrl } from '../services/API';
 import { useGlobalData } from '../services/GlobalContext';
 import { exportToCSV } from '../Utility';
 
-const ExportModal = ({show, handleClose, title, label, tab, assignedToField, columns, filterSelected, onExport, bookInAssignedTo}) => {
+const POLL_INTERVAL_MS = 3000;
+
+const ExportModal = ({show, handleClose, title, label, tab, assignedToField, columns, filterSelected, onExport, bookInAssignedTo, isOpenExport}) => {
   const { loggedUserName, currentClientId, hasBookInFeature, hasTriageFeature } = useGlobalData();
   const [date, setDate] = useState();
   const [errMssg,setErrMssg] = useState('')
   const [dateRange, setDateRange] = useState({ from: '', to: '' });
   const [loadingExport, setLoadingExport] = useState(false);
+
+  // async export state (allCases tab only)
+  const [asyncJob, setAsyncJob] = useState(null); // { jobId, status, rowCount, errorMessage }
+  const pollerRef = useRef(null);
+
   const isBookInExport = tab === 'bookInAll' || (tab && tab.includes('xml'));
   const bookInType = tab === 'bookInAll' ? null : tab;
-  
+  const isAllCasesTab = tab === 'allCases';
 
+  const stopPoller = () => {
+    if (pollerRef.current) {
+      clearInterval(pollerRef.current);
+      pollerRef.current = null;
+    }
+  };
+
+  // Cleanup poller on unmount or when modal closes
+  useEffect(() => {
+    return () => stopPoller();
+  }, []);
+
+  // Reset async state when modal is opened fresh
+  useEffect(() => {
+    if (show && isAllCasesTab) {
+      setAsyncJob(null);
+      stopPoller();
+      setErrMssg('');
+    }
+  }, [show, isAllCasesTab]);
+
+  const startPolling = (jobId) => {
+    pollerRef.current = setInterval(async () => {
+      try {
+        const result = await getExportJobStatus(jobId, loggedUserName);
+        setAsyncJob(prev => ({ ...prev, status: result.status, rowCount: result.rowCount, errorMessage: result.errorMessage }));
+        if (result.status === 'completed' || result.status === 'failed') {
+          stopPoller();
+        }
+      } catch (err) {
+        console.error('[ExportModal] Polling error:', err);
+      }
+    }, POLL_INTERVAL_MS);
+  };
+
+  // ── allCases tab: async export ────────────────────────────────────────────
+  const handleAllCasesExport = async () => {
+    setLoadingExport(true);
+    setErrMssg('');
+    try {
+      const { CV } = await import('../commonVariables/Variables');
+      const result = await createExportJob({
+        tab: 'allCases',
+        rawFilters: filterSelected || {},
+        project_id: currentClientId,
+        isOpen: isOpenExport !== false,
+        isClosed: isOpenExport === false,
+        status: isOpenExport !== false ? CV.caseStatus : null,
+        requestedBy: loggedUserName
+      });
+      setAsyncJob({ jobId: result.jobId, status: 'pending' });
+      startPolling(result.jobId);
+    } catch (err) {
+      console.error('[ExportModal] Failed to start export job:', err);
+      setErrMssg('Failed to start export. Please try again.');
+    } finally {
+      setLoadingExport(false);
+    }
+  };
+
+  const handleRetry = () => {
+    setAsyncJob(null);
+    stopPoller();
+    setErrMssg('');
+  };
+
+  // ── existing sync export handlers (unchanged) ─────────────────────────────
   const handleExportWithFilters = async() => {
     setLoadingExport(true);
     setErrMssg('')
@@ -29,7 +103,7 @@ const ExportModal = ({show, handleClose, title, label, tab, assignedToField, col
         exportToCSV(res.data, `${tab.toUpperCase()}_intake_cases_${new Date().toISOString().slice(0, 10)}.csv`, tab, keys);
       }else{
         toast.warn('No data found for the applied filters!')
-      }  
+      }
     } catch (error) {
       console.error("Error fetching filtered cases:", error);
       setErrMssg('Error fetching data')
@@ -45,9 +119,9 @@ const ExportModal = ({show, handleClose, title, label, tab, assignedToField, col
     }
     setLoadingExport(true);
     setErrMssg('')
-    if(isBookInExport){// for non-xml, xml, and all
+    if(isBookInExport){
       if(!dateRange.from){
-        setErrMssg('No date range selected') 
+        setErrMssg('No date range selected')
         setLoadingExport(false)
         return
       }
@@ -74,17 +148,17 @@ const ExportModal = ({show, handleClose, title, label, tab, assignedToField, col
           exportToCSV(res.data, `${tab.toUpperCase()}_intake_cases_${new Date().toISOString().slice(0, 10)}.csv`, tab, keys);
         }else{
           setErrMssg('No data found for the selected date range!')
-        } 
+        }
       } catch (error) {
         console.error("Error fetching data:", error);
         setErrMssg('Error fetching data')
-      }finally{        
+      }finally{
         setLoadingExport(false);
       }
       return;
     }
 
-    if(!date) {// for my cases and sop-triage export
+    if(!date) {
       setErrMssg('Please select a date to export.')
       setLoadingExport(false)
       return;
@@ -92,7 +166,7 @@ const ExportModal = ({show, handleClose, title, label, tab, assignedToField, col
     const today = new Date()
     const selectedDate = new Date(date)
     if(selectedDate > today){
-      setErrMssg('Selected date cannot be in the future.'); 
+      setErrMssg('Selected date cannot be in the future.');
     }else{
       let dataToDownload = [];
       let keys = columns && columns.length ? columns : [];
@@ -145,82 +219,172 @@ const ExportModal = ({show, handleClose, title, label, tab, assignedToField, col
     }
     setLoadingExport(false)
   }
+
   const onClose = () => {
     setDate('')
     setErrMssg('')
     setLoadingExport(false);
     setDateRange({ from: '', to: '' })
+    // Don't stop the poller on close — the job continues server-side
     handleClose();
-
   }
+
   const handleDateChange = (e) => {
     const { name, value } = e.target;
-
     setDateRange((prev) => ({ ...prev, [name]: value }));
   };
+
+  // ── allCases tab: render async progress UI ─────────────────────────────────
+  const renderAllCasesBody = () => {
+    if (!asyncJob) {
+      return (
+        <div>
+          <p className="mb-2">
+            Your export will be prepared in the background. Large datasets may
+            take a minute or two.
+          </p>
+          {errMssg && <div className="alert alert-danger" role="alert">{errMssg}</div>}
+        </div>
+      );
+    }
+
+    if (asyncJob.status === 'pending' || asyncJob.status === 'processing') {
+      return (
+        <div className="d-flex align-items-center gap-2">
+          <Spinner animation="border" size="sm" />
+          <span>Preparing your export…</span>
+        </div>
+      );
+    }
+
+    if (asyncJob.status === 'completed') {
+      const downloadUrl = getExportDownloadUrl(asyncJob.jobId, loggedUserName);
+      return (
+        <div>
+          <p className="text-success mb-2">
+            Export ready — {asyncJob.rowCount?.toLocaleString() ?? '?'} rows.
+          </p>
+          <a
+            href={downloadUrl}
+            className="btn btn-success btn-sm"
+            download
+          >
+            Download CSV
+          </a>
+        </div>
+      );
+    }
+
+    if (asyncJob.status === 'failed') {
+      return (
+        <div>
+          <div className="alert alert-danger" role="alert">
+            Export failed: {asyncJob.errorMessage || 'Unknown error'}
+          </div>
+        </div>
+      );
+    }
+
+    return null;
+  };
+
+  const renderAllCasesFooter = () => {
+    const isIdle = !asyncJob;
+    const isFailed = asyncJob?.status === 'failed';
+    const isDone = asyncJob?.status === 'completed';
+
+    return (
+      <>
+        <Button variant="secondary" onClick={onClose}>
+          {isDone ? 'Close' : 'Close'}
+        </Button>
+        {isIdle && (
+          <Button variant="primary" onClick={handleAllCasesExport} disabled={loadingExport}>
+            {loadingExport ? <><Spinner animation="border" size="sm" className="me-1" />Starting…</> : 'Start Export'}
+          </Button>
+        )}
+        {isFailed && (
+          <Button variant="warning" onClick={handleRetry}>
+            Try Again
+          </Button>
+        )}
+      </>
+    );
+  };
+
+  // ── render ─────────────────────────────────────────────────────────────────
   return (
     <Modal show={show} onHide={onClose} backdrop="static">
       <Modal.Header closeButton>
         <Modal.Title>{title}</Modal.Title>
       </Modal.Header>
-      <Modal.Body>
-        <div className="mb-3">
-          <label htmlFor="excelFile" className="form-label">{label}</label>
-          {
-            isBookInExport || (title.includes('Client')) ?
-          <div className='d-flex justify-content-start align-items-center'>
-          {/* Date range filter */}
-          <input 
-            type="date"
-            className="form-control"
-            name="from"
-            value={dateRange.from}
-            onChange={handleDateChange}
-            style={{ maxWidth: 160 }}
-            placeholder="From"
-          />
-          <span className='m-3'>to</span>
-          <input
-            type="date"
-            className="form-control"
-            name="to"
-            value={dateRange.to}
-            onChange={handleDateChange}
-            style={{ maxWidth: 160 }}
-            placeholder="To"
-          />
-        </div> :
-          <input
-            type="date"
-            className="form-control"
-            value={date || ''}
-            onChange={(e) => {
-              setDate(e.target.value)
-            }}
-          />
-        }
-        </div>
-        {errMssg && (
-          <div className={"alert alert-danger"} role="alert">
-            {errMssg}
-          </div>
-        )}
-      </Modal.Body>
-      <Modal.Footer>
-        <Button variant="secondary" onClick={onClose}>
-          Close
-        </Button>
-        {
-          isBookInExport ?
-        <Button variant="info" onClick={handleExportWithFilters} disabled={loadingExport}>
-          Export of Applied filters
-        </Button> : null}
-        <Button variant="primary" title={isBookInExport ? 'Export of selected date range': ''}
-         disabled={loadingExport}
-         onClick={handleExport}>
-          Export
-        </Button>
-      </Modal.Footer>
+
+      {isAllCasesTab ? (
+        <>
+          <Modal.Body>{renderAllCasesBody()}</Modal.Body>
+          <Modal.Footer>{renderAllCasesFooter()}</Modal.Footer>
+        </>
+      ) : (
+        <>
+          <Modal.Body>
+            <div className="mb-3">
+              <label htmlFor="excelFile" className="form-label">{label}</label>
+              {
+                isBookInExport || (title.includes('Client')) ?
+              <div className='d-flex justify-content-start align-items-center'>
+              <input
+                type="date"
+                className="form-control"
+                name="from"
+                value={dateRange.from}
+                onChange={handleDateChange}
+                style={{ maxWidth: 160 }}
+                placeholder="From"
+              />
+              <span className='m-3'>to</span>
+              <input
+                type="date"
+                className="form-control"
+                name="to"
+                value={dateRange.to}
+                onChange={handleDateChange}
+                style={{ maxWidth: 160 }}
+                placeholder="To"
+              />
+            </div> :
+              <input
+                type="date"
+                className="form-control"
+                value={date || ''}
+                onChange={(e) => {
+                  setDate(e.target.value)
+                }}
+              />
+            }
+            </div>
+            {errMssg && (
+              <div className={"alert alert-danger"} role="alert">
+                {errMssg}
+              </div>
+            )}
+          </Modal.Body>
+          <Modal.Footer>
+            <Button variant="secondary" onClick={onClose}>
+              Close
+            </Button>
+            {
+              isBookInExport ?
+            <Button variant="info" onClick={handleExportWithFilters} disabled={loadingExport}>
+              Export of Applied filters
+            </Button> : null}
+            <Button variant="primary" title={isBookInExport ? 'Export of selected date range': ''}
+             disabled={loadingExport}
+             onClick={handleExport}>
+              Export
+            </Button>
+          </Modal.Footer>
+        </>
+      )}
     </Modal>
   )
 }
