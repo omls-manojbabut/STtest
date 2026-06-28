@@ -298,7 +298,6 @@ const moveGridFocusFromControl = (event, params) => {
   const backwards = event.shiftKey;
   const currentRowIndex = params.node?.rowIndex;
   const currentColId = params.column?.getColId();
-  const focusedCellAtTabTime = api?.getFocusedCell?.();
 
   if (currentRowIndex == null || !currentColId || !api) return true;
 
