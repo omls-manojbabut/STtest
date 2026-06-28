@@ -6,6 +6,7 @@ import casesModel from './cases.model.js';
 import clientWorkFlowCases from './clientWorkFlowCases.modal.js';
 import importLogModel from './importLog.model.js';
 import importLogDetailModel from './importLogDetail.model.js';
+import exportJobModel from './exportJob.model.js';
 import dotenv from 'dotenv';
 
 dotenv.config();
@@ -34,6 +35,7 @@ dB.cases = casesModel(sequelize, DataTypes);
 dB.clientWorkFlowCases = clientWorkFlowCases(sequelize, DataTypes);
 dB.importLogs = importLogModel(sequelize, DataTypes);
 dB.importLogDetails = importLogDetailModel(sequelize, DataTypes);
+dB.exportJobs = exportJobModel(sequelize, DataTypes);
 
 dB.importLogs.belongsTo(dB.clients, { foreignKey: 'clientId', targetKey: 'id', as: 'client' });
 dB.importLogs.hasMany(dB.importLogDetails, { foreignKey: 'importLogId', as: 'details' });
