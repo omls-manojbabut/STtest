@@ -1,5 +1,6 @@
 ﻿import { Op, Sequelize } from "sequelize";
 import dB from "../models/index.js";
+import { buildCaseWhereClause } from "../helpers/buildCaseWhereClause.js";
 import fs from 'fs';
 import csv from "csv-parser";
 import XLSX from "xlsx";
@@ -28,105 +29,8 @@ export async function create(req, res) {
       const { page, sizePerPage } = req.body;
       const offset = page && sizePerPage ? (parseInt(page) - 1) * parseInt(sizePerPage) : 0;
       const limit = sizePerPage ? parseInt(sizePerPage) : 100;
-      
-      let whereClause = {project_id : project_id};
-      if (status) {
-        const statusArray = status.includes(',')
-          ? status.split(',').map(s => s.trim())
-          : status;        
-        whereClause.caseStatus = statusArray
-      }
-      if(isOpen){
-        whereClause.isCaseOpen = true;
-      }
-      if(bookInType){
-        whereClause.bookInType = bookInType;
-      }
-      if(bookInAssignedTo){
-        whereClause.bookInAssignedTo = bookInAssignedTo;
-        whereClause.bookInCompletedAt = { [Op.is]: null };
-      }
-      // Apply filters
-      const filters = filtersToApply ? filtersToApply : {};
-      const allowedFields = new Set(Object.keys(Cases.rawAttributes || {}));
-      Object.keys(filters).forEach((field) => {
-        if (field !== 'casesOpen' && !allowedFields.has(field)) {
-          return;
-        }
-        const { value, comparator, type } = filters[field];        
-        if (value === undefined || value === null || String(value).trim() === '' || value === 'none') {          
-           whereClause[field] = {
-            [Op.or]: [
-              { [Op.is]: null},
-              { [Op.eq]: '' },
-              { [Op.eq]: 'none'}
-            ]
-          };
-        }else if(type === 'DATE'){
-          let start = null;
-          let end = null;
-          if(value.date?.from){
-            const startParsed = new Date(value.date.from);
-            const endParsed = value.date.to ? new Date(value.date.to) : new Date();
 
-            if (isNaN(startParsed.getTime()) || !value.date.from) return;
-            start = new Date(startParsed);
-            start.setHours(0, 0, 0, 0);
-
-            end = new Date(endParsed);
-            end.setHours(23, 59, 59, 999);
-
-          }else{          
-            const parsedDate = new Date(value.date);
-            
-            if (isNaN(parsedDate.getTime()) || !value.date) return;
-            start = new Date(parsedDate);
-            start.setHours(0, 0, 0, 0);
-
-            end = new Date(parsedDate);
-            end.setHours(23, 59, 59, 999);
-          }
-          if(comparator === 'LIKE'){
-            whereClause[field] = { 
-              [Op.between]: [start, end]
-            };
-          }
-        }else if(field === 'casesOpen'){            
-            // casesOpen is calculated from ird and today's date
-            whereClause[field] = Sequelize.where(
-              Sequelize.cast(
-                Sequelize.fn(
-                  'DATEDIFF',
-                  Sequelize.fn('CURDATE'),
-                  Sequelize.fn('DATE', Sequelize.col('ird_frd'))
-                ),
-                'CHAR'
-              ),
-              { [Op.like]: `%${value}%` }
-            );
-        }else if(Array.isArray(value) && value && value.length){
-          if(value.includes('none')){
-            whereClause[field] = {
-              [Op.or]: [
-                { [Op.in]: [...value, ''] },
-                { [Op.is]: null }
-              ]
-            };
-          }else{
-            whereClause[field] = {
-              [Op.in]: value
-            }
-          }
-        }else if(field === 'validity'){
-          whereClause[field] = {
-            [Op.eq] : value
-          }
-        }else {
-          whereClause[field] = {
-            [Op.substring]: value === 'true' ? 1 : value// handle boolean fields
-          }
-        }
-      });
+      let whereClause = buildCaseWhereClause({ filtersToApply, project_id, status, isOpen, bookInType, bookInAssignedTo });
       let order = [];
       if (sortField && sortOrder) {
         order = [[sortField, sortOrder === 'desc' ? 'DESC' : 'ASC']];
