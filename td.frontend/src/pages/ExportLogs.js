@@ -99,7 +99,8 @@ const ExportLogs = () => {
     };
   }, [fetchJobs, scheduleNextPoll, currentClientId, loggedUserName]);
 
-  // eslint-disable-next-line no-unused-vars — tick drives elapsed-time recompute
+  // tick drives elapsed-time recompute via setTick in the polling loop
+  // eslint-disable-next-line no-unused-vars
   void tick;
 
   const renderResult = (job) => {
