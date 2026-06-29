@@ -1,8 +1,77 @@
 import fs from 'fs';
 import dB from "../models/index.js";
+import { QueryTypes } from 'sequelize';
 
 const ExportJob = dB.exportJobs;
 const VALID_TABS = ['allCases'];
+
+export async function listExportJobs(req, res) {
+  try {
+    const { requestedBy, projectId, isAdminOrManager, limit = 50, offset = 0 } = req.query;
+
+    if (!projectId) {
+      return res.status(400).json({ error: 'projectId is required' });
+    }
+
+    const parsedLimit = Math.min(200, Math.max(1, parseInt(limit) || 50));
+    const parsedOffset = Math.max(0, parseInt(offset) || 0);
+    const isAdmin = isAdminOrManager === 'true';
+
+    if (!isAdmin && !requestedBy) {
+      return res.status(400).json({ error: 'requestedBy is required for non-admin requests' });
+    }
+
+    const sql = `
+      SELECT id, tab, \`filters\`, status, rowCount, durationMs, requestedBy, createdAt, completedAt, errorMessage
+      FROM exportJobs
+      WHERE JSON_EXTRACT(\`filters\`, '$.project_id') = :projectId
+      ${isAdmin ? '' : 'AND requestedBy = :requestedBy'}
+      ORDER BY createdAt DESC
+      LIMIT :limit OFFSET :offset
+    `;
+
+    const rows = await dB.sequelize.query(sql, {
+      replacements: {
+        projectId: String(projectId),
+        ...(isAdmin ? {} : { requestedBy }),
+        limit: parsedLimit,
+        offset: parsedOffset
+      },
+      type: QueryTypes.SELECT
+    });
+
+    const data = rows.map(job => {
+      let parsedFilters = null;
+      try {
+        parsedFilters = typeof job.filters === 'string' ? JSON.parse(job.filters) : job.filters;
+      } catch (_) {}
+
+      let exportType = job.tab === 'allCases' ? 'All Cases' : job.tab;
+      if (job.tab === 'allCases') {
+        if (parsedFilters?.isOpen) exportType = 'Open Cases';
+        else if (parsedFilters?.isClosed) exportType = 'Closed Cases';
+      }
+
+      return {
+        id: job.id,
+        tab: job.tab,
+        exportType,
+        status: job.status,
+        rowCount: job.rowCount,
+        durationMs: job.durationMs,
+        requestedBy: job.requestedBy,
+        createdAt: job.createdAt,
+        completedAt: job.completedAt,
+        errorMessage: job.errorMessage
+      };
+    });
+
+    return res.json({ data, limit: parsedLimit, offset: parsedOffset });
+  } catch (error) {
+    console.error("[Exports] Error listing export jobs:", error);
+    res.status(500).send(error.message);
+  }
+}
 
 export async function createExportJob(req, res) {
   try {
