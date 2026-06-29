@@ -43,7 +43,8 @@ export async function getExportJobStatus(req, res) {
       id: job.id,
       status: job.status,
       rowCount: job.rowCount,
-      errorMessage: job.errorMessage
+      errorMessage: job.errorMessage,
+      durationMs: job.durationMs
     });
   } catch (error) {
     console.error("[Exports] Error fetching export job status:", error);

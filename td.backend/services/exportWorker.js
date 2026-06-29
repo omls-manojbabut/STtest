@@ -99,6 +99,7 @@ async function processJob(job) {
 
   let totalRows = 0;
   let lastId = 0;
+  const startedAt = Date.now();
 
   try {
     // Write CSV header
@@ -135,13 +136,15 @@ async function processJob(job) {
       writeStream.on('error', reject);
     });
 
+    const durationMs = Date.now() - startedAt;
     await ExportJob.update(
-      { status: 'completed', rowCount: totalRows, filePath, completedAt: new Date() },
+      { status: 'completed', rowCount: totalRows, filePath, completedAt: new Date(), durationMs },
       { where: { id: job.id } }
     );
-    console.log(`[ExportWorker] job=${job.id} completed — ${totalRows} rows → ${filePath}`);
+    console.log(`[ExportWorker] job=${job.id} completed — ${totalRows} rows in ${(durationMs / 1000).toFixed(1)}s → ${filePath}`);
   } catch (err) {
-    console.error(`[ExportWorker] job=${job.id} failed:`, err);
+    const durationMs = Date.now() - startedAt;
+    console.error(`[ExportWorker] job=${job.id} failed after ${(durationMs / 1000).toFixed(1)}s:`, err);
 
     // Best-effort cleanup of partial file
     try {

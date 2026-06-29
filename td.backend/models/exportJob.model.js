@@ -41,6 +41,10 @@ export default (sequelize, DataTypes) => {
       type: DataTypes.INTEGER,
       allowNull: false,
       defaultValue: 0
+    },
+    durationMs: {
+      type: DataTypes.INTEGER,
+      allowNull: true
     }
   }, {
     timestamps: true,
