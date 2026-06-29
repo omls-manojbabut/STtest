@@ -1,0 +1,85 @@
+/* Scoped to .export-modal-body — does not affect other modals */
+
+.export-modal-body {
+  padding: 8px 4px;
+}
+
+.export-modal-body .export-idle-msg {
+  color: var(--td-muted);
+  font-size: 0.9rem;
+  margin-bottom: 0;
+}
+
+/* ── Processing state ── */
+.export-processing {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.export-pulse-dot {
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--td-brand-orange);
+  margin-top: 4px;
+  animation: export-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes export-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%       { opacity: 0.35; transform: scale(0.75); }
+}
+
+.export-processing-text strong {
+  display: block;
+  font-size: 0.925rem;
+  color: var(--td-text);
+  margin-bottom: 4px;
+}
+
+.export-processing-text p {
+  font-size: 0.85rem;
+  color: var(--td-muted);
+  margin-bottom: 0;
+}
+
+/* ── Completed state ── */
+.export-completed {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.export-check-icon {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--td-success);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  margin-top: 2px;
+}
+
+.export-completed-text strong {
+  display: block;
+  font-size: 0.925rem;
+  color: var(--td-text);
+  margin-bottom: 2px;
+}
+
+.export-completed-text .export-meta {
+  font-size: 0.82rem;
+  color: var(--td-muted);
+  margin-bottom: 0;
+}
+
+/* ── Failed state ── */
+.export-failed-text {
+  font-size: 0.875rem;
+}

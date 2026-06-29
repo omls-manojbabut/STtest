@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Modal, Spinner } from 'react-bootstrap'
+import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { fetchAllAssignedCases, fetchFilteredCases, createExportJob, getExportJobStatus, getExportDownloadUrl } from '../services/API';
 import { useGlobalData } from '../services/GlobalContext';
 import { exportToCSV } from '../Utility';
+import '../styles/ExportModal.css';
 
 const POLL_INTERVAL_MS = 3000;
 
 const ExportModal = ({show, handleClose, title, label, tab, assignedToField, columns, filterSelected, onExport, bookInAssignedTo, isOpenExport}) => {
+  const navigate = useNavigate();
   const { loggedUserName, currentClientId, hasBookInFeature, hasTriageFeature } = useGlobalData();
   const [date, setDate] = useState();
   const [errMssg,setErrMssg] = useState('')
@@ -238,47 +241,56 @@ const ExportModal = ({show, handleClose, title, label, tab, assignedToField, col
   const renderAllCasesBody = () => {
     if (!asyncJob) {
       return (
-        <div>
-          <p className="mb-2">
-            Your export will be prepared in the background. Large datasets may
-            take a minute or two.
+        <div className="export-modal-body">
+          <p className="export-idle-msg">
+            Your export will be prepared in the background. Large datasets may take a minute or two.
+            Check <strong>Export Logs</strong> at any time to track progress and download when ready.
           </p>
-          {errMssg && <div className="alert alert-danger" role="alert">{errMssg}</div>}
+          {errMssg && <div className="alert alert-danger mt-3 mb-0" role="alert">{errMssg}</div>}
         </div>
       );
     }
 
     if (asyncJob.status === 'pending' || asyncJob.status === 'processing') {
       return (
-        <div className="d-flex align-items-center gap-2">
-          <Spinner animation="border" size="sm" />
-          <span>Preparing your export…</span>
+        <div className="export-modal-body">
+          <div className="export-processing">
+            <div className="export-pulse-dot" />
+            <div className="export-processing-text">
+              <strong>Preparing your export…</strong>
+              <p>
+                You can close this window and keep working — your export will finish in the background.
+                Visit <strong>Export Logs</strong> to track progress and download when ready.
+              </p>
+            </div>
+          </div>
         </div>
       );
     }
 
     if (asyncJob.status === 'completed') {
       const downloadUrl = getExportDownloadUrl(asyncJob.jobId, loggedUserName);
+      const rowLabel = asyncJob.rowCount?.toLocaleString() ?? '?';
       return (
-        <div>
-          <p className="text-success mb-2">
-            Export ready — {asyncJob.rowCount?.toLocaleString() ?? '?'} rows.
-          </p>
-          <a
-            href={downloadUrl}
-            className="btn btn-success btn-sm"
-            download
-          >
-            Download CSV
-          </a>
+        <div className="export-modal-body">
+          <div className="export-completed">
+            <div className="export-check-icon">✓</div>
+            <div className="export-completed-text">
+              <strong>Export ready</strong>
+              <p className="export-meta">{rowLabel} rows exported</p>
+              <a href={downloadUrl} className="btn btn-success btn-sm mt-2" download>
+                Download CSV
+              </a>
+            </div>
+          </div>
         </div>
       );
     }
 
     if (asyncJob.status === 'failed') {
       return (
-        <div>
-          <div className="alert alert-danger" role="alert">
+        <div className="export-modal-body">
+          <div className="alert alert-danger export-failed-text mb-0" role="alert">
             Export failed: {asyncJob.errorMessage || 'Unknown error'}
           </div>
         </div>
@@ -290,23 +302,24 @@ const ExportModal = ({show, handleClose, title, label, tab, assignedToField, col
 
   const renderAllCasesFooter = () => {
     const isIdle = !asyncJob;
+    const isInFlight = asyncJob?.status === 'pending' || asyncJob?.status === 'processing';
     const isFailed = asyncJob?.status === 'failed';
-    const isDone = asyncJob?.status === 'completed';
 
     return (
       <>
-        <Button variant="secondary" onClick={onClose}>
-          {isDone ? 'Close' : 'Close'}
-        </Button>
+        <Button variant="secondary" onClick={onClose}>Close</Button>
         {isIdle && (
           <Button variant="primary" onClick={handleAllCasesExport} disabled={loadingExport}>
             {loadingExport ? <><Spinner animation="border" size="sm" className="me-1" />Starting…</> : 'Start Export'}
           </Button>
         )}
-        {isFailed && (
-          <Button variant="warning" onClick={handleRetry}>
-            Try Again
+        {isInFlight && (
+          <Button variant="outline-primary" onClick={() => { onClose(); navigate('/export-logs'); }}>
+            View Export Logs
           </Button>
+        )}
+        {isFailed && (
+          <Button variant="warning" onClick={handleRetry}>Try Again</Button>
         )}
       </>
     );
