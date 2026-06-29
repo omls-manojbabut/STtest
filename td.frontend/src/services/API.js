@@ -716,3 +716,16 @@ export const getExportDownloadUrl = (jobId, requestedBy) => {
   const params = requestedBy ? `?requestedBy=${encodeURIComponent(requestedBy)}` : '';
   return `${API_URL}/exports/${jobId}/download${params}`;
 };
+
+export const listExportJobs = async ({ requestedBy, projectId, isAdminOrManager, limit = 50, offset = 0 }) => {
+  const res = await axios.get(`${API_URL}/exports/`, {
+    params: {
+      requestedBy,
+      projectId,
+      isAdminOrManager: isAdminOrManager ? 'true' : 'false',
+      limit,
+      offset
+    }
+  });
+  return res.data;
+};
