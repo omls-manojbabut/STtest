@@ -157,6 +157,13 @@ const Header = () => {
               Import Logs
             </NavLink> : null
             }
+            <NavLink
+              className={({ isActive }) => (isActive ? 'active ' : '') + 'nav-item nav-link nav-cases'}
+              to="/export-logs"
+            >
+              <span className="nav-icon" />
+              Export Logs
+            </NavLink>
           </Nav>
           <Nav className="ms-auto align-items-center d-none d-sm-flex app-nav app-nav-right">
           {
